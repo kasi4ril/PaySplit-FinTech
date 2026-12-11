@@ -89,6 +89,7 @@ func main() {
 	kycHandler := handlers.NewKycHandler(kycSvc, kycRepo)
 	destHandler := handlers.NewDestinationHandler(destSvc, destRepo)
 	splitHandler := handlers.NewSplitHandler(orchestrator, ledgerRepo, kycRepo, destRepo, hepaidAdapter)
+	exportHandler := handlers.NewExportHandler(ledgerRepo, authRepo)
 	adminHandler := handlers.NewAdminHandler(pool, authRepo, kycRepo, orchestrator)
 
 	router := httptransport.NewRouter(httptransport.RouterDeps{
@@ -97,6 +98,7 @@ func main() {
 		KycHandler:         kycHandler,
 		DestinationHandler: destHandler,
 		SplitHandler:       splitHandler,
+		ExportHandler:      exportHandler,
 		AdminHandler:       adminHandler,
 		KycRepo:            kycRepo,
 		AllowedOrigin:      frontendURL,
