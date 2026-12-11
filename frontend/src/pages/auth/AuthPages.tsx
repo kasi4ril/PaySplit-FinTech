@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Camera, CheckCircle2, Eye, EyeOff, ShieldCheck } from 'lucide-react';
+import { CheckCircle2, Eye, EyeOff } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { apiFetch } from '../../lib/api';
 
@@ -239,16 +239,10 @@ export const RegisterPage: React.FC = () => {
 };
 
 export const OnboardingKycPage: React.FC = () => {
-  const { user, refreshUser } = useAuth();
+  const { refreshUser } = useAuth();
   const navigate = useNavigate();
   const [token, setToken] = useState(
     () => sessionStorage.getItem('paysplit_dev_verify_token') || ''
-  );
-  const [phone, setPhone] = useState('+2348012345678');
-  const [payday, setPayday] = useState(25);
-  const [bvnLast4, setBvnLast4] = useState('4829');
-  const [step, setStep] = useState<'VERIFY' | 'PROFILE' | 'KYC'>(
-    user?.email_verified ? 'PROFILE' : 'VERIFY'
   );
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -263,7 +257,7 @@ export const OnboardingKycPage: React.FC = () => {
         body: JSON.stringify({ token }),
       });
       await refreshUser();
-      setStep('PROFILE');
+      navigate('/kyc');
     } catch (err: any) {
       setError(err?.message || 'Invalid verification token');
     } finally {
@@ -271,152 +265,35 @@ export const OnboardingKycPage: React.FC = () => {
     }
   };
 
-  const saveProfile = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setBusy(true);
-    setError(null);
-    try {
-      await apiFetch('/api/v1/profile', {
-        method: 'PUT',
-        body: JSON.stringify({
-          first_name: user?.first_name || 'Paul',
-          last_name: user?.last_name || 'Clarke',
-          country_code: 'NG',
-          phone_e164: phone,
-          expected_salary_day: Number(payday),
-        }),
-      });
-      await refreshUser();
-      setStep('KYC');
-    } catch (err: any) {
-      setError(err?.message || 'Failed to save profile');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const submitKyc = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setBusy(true);
-    setError(null);
-    try {
-      await apiFetch('/api/v1/kyc/liveness', {
-        method: 'POST',
-        body: JSON.stringify({
-          liveness_passed: true,
-          capture_reference: `SELFIE-${Date.now()}`,
-          bvn_last4: bvnLast4,
-        }),
-      });
-      await refreshUser();
-      navigate('/dashboard');
-    } catch (err: any) {
-      setError(err?.message || 'KYC verification failed');
-    } finally {
-      setBusy(false);
-    }
-  };
-
   return (
     <AuthShell
-      title="Complete Account Verification"
-      subtitle="Verify your email, confirm your salary schedule, and pass biometric liveness to unlock your Dedicated Virtual Salary Account"
+      title="Verify Your Email Address"
+      subtitle="Enter your verification token to proceed to KYC onboarding"
     >
       {error && (
         <div className="mb-4 rounded-xl bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700">{error}</div>
       )}
 
-      {step === 'VERIFY' && (
-        <form onSubmit={verifyEmail} className="space-y-4">
-          <p className="text-xs font-semibold text-slate-800">Step 1 of 3: Verify Email Token</p>
+      <form onSubmit={verifyEmail} className="space-y-4">
+        <div>
+          <label className="block text-xs font-medium text-slate-700">Verification Token</label>
           <input
             type="text"
             required
             value={token}
             onChange={(e) => setToken(e.target.value)}
             placeholder="Paste verification token"
-            className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 font-mono text-xs"
+            className="mt-1.5 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 font-mono text-xs"
           />
-          <button
-            type="submit"
-            disabled={busy}
-            className="w-full rounded-xl bg-[#1D8BF1] py-3 text-xs font-semibold text-white"
-          >
-            {busy ? 'Verifying...' : 'Verify Email'}
-          </button>
-        </form>
-      )}
-
-      {step === 'PROFILE' && (
-        <form onSubmit={saveProfile} className="space-y-4">
-          <p className="text-xs font-semibold text-slate-800">
-            Step 2 of 3: Profile &amp; Salary Day
-          </p>
-          <div>
-            <label className="block text-xs font-medium text-slate-700">Phone (E.164)</label>
-            <input
-              type="text"
-              required
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-              className="mt-1.5 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-700">
-              Expected Salary Day (1–31)
-            </label>
-            <input
-              type="number"
-              min={1}
-              max={31}
-              required
-              value={payday}
-              onChange={(e) => setPayday(Number(e.target.value))}
-              className="mt-1.5 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs"
-            />
-          </div>
-          <button
-            type="submit"
-            disabled={busy}
-            className="w-full rounded-xl bg-[#1D8BF1] py-3 text-xs font-semibold text-white"
-          >
-            {busy ? 'Saving...' : 'Save & Continue to KYC'}
-          </button>
-        </form>
-      )}
-
-      {step === 'KYC' && (
-        <form onSubmit={submitKyc} className="space-y-4">
-          <div className="rounded-2xl border border-sky-100 bg-[#F2F8FF] p-4 text-center">
-            <Camera className="mx-auto h-8 w-8 text-[#1D8BF1]" />
-            <p className="mt-2 text-xs font-bold text-slate-900">Biometric Selfie Liveness Check</p>
-            <p className="mt-0.5 text-[11px] text-slate-500">
-              Face centered &amp; illuminated • Liveness ready
-            </p>
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-700">BVN Last 4 Digits</label>
-            <input
-              type="text"
-              maxLength={4}
-              pattern="\d{4}"
-              required
-              value={bvnLast4}
-              onChange={(e) => setBvnLast4(e.target.value.replace(/\D/g, ''))}
-              className="mt-1.5 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 font-mono text-xs"
-            />
-          </div>
-          <button
-            type="submit"
-            disabled={busy}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#1D8BF1] py-3 text-xs font-semibold text-white"
-          >
-            <ShieldCheck className="h-4 w-4" />
-            <span>{busy ? 'Provisioning Virtual Account...' : 'Pass Liveness & Unlock Account'}</span>
-          </button>
-        </form>
-      )}
+        </div>
+        <button
+          type="submit"
+          disabled={busy}
+          className="w-full rounded-xl bg-[#1D8BF1] py-3 text-xs font-semibold text-white hover:bg-[#1674CC] disabled:opacity-50"
+        >
+          {busy ? 'Verifying...' : 'Verify Email & Continue to KYC'}
+        </button>
+      </form>
     </AuthShell>
   );
 };

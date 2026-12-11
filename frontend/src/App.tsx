@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { LoginPage, OnboardingKycPage, RegisterPage } from './pages/auth/AuthPages';
 import { CustomerDashboardPage } from './pages/customer/CustomerDashboardPage';
+import { CompleteKycPage } from './pages/customer/CompleteKycPage';
 import { SplitRulesPage } from './pages/customer/SplitRulesPage';
 import { TransactionsPage } from './pages/customer/TransactionsPage';
 import { DestinationsPage } from './pages/customer/DestinationsPage';
@@ -11,7 +12,6 @@ import { BeneficiaryDetailPage } from './pages/customer/BeneficiaryDetailPage';
 import { AdminOverviewPage } from './pages/admin/AdminOverviewPage';
 import { ManageUsersPage } from './pages/admin/ManageUsersPage';
 import { AdminUserDetailPage } from './pages/admin/AdminUserDetailPage';
-import { CompleteKycPage } from './pages/customer/CompleteKycPage';
 
 const ProtectedRoute: React.FC<{
   children: React.ReactNode;
@@ -43,6 +43,14 @@ export function App() {
             element={
               <ProtectedRoute>
                 <OnboardingKycPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/kyc"
+            element={
+              <ProtectedRoute>
+                <CompleteKycPage />
               </ProtectedRoute>
             }
           />
@@ -127,15 +135,6 @@ export function App() {
         </Routes>
       </BrowserRouter>
     </AuthProvider>
-
-            <Route
-            path="/kyc"
-            element={
-              <ProtectedRoute>
-                <CompleteKycPage />
-              </ProtectedRoute>
-            }
-          />
   );
 }
 
