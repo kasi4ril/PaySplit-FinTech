@@ -1,7 +1,7 @@
 import React from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
-import { LoginPage, OnboardingKycPage, RegisterPage } from './pages/auth/AuthPages';
+import { LandingAuthPage } from './pages/auth/AuthPages';
 import { CustomerDashboardPage } from './pages/customer/CustomerDashboardPage';
 import { CompleteKycPage } from './pages/customer/CompleteKycPage';
 import { SplitRulesPage } from './pages/customer/SplitRulesPage';
@@ -35,17 +35,10 @@ export function App() {
     <AuthProvider>
       <BrowserRouter>
         <Routes>
-          <Route path="/" element={<Navigate to="/login" replace />} />
-          <Route path="/login" element={<LoginPage />} />
-          <Route path="/register" element={<RegisterPage />} />
-          <Route
-            path="/verify-email"
-            element={
-              <ProtectedRoute>
-                <OnboardingKycPage />
-              </ProtectedRoute>
-            }
-          />
+          <Route path="/" element={<LandingAuthPage initialModal="NONE" />} />
+          <Route path="/login" element={<LandingAuthPage initialModal="LOGIN" />} />
+          <Route path="/register" element={<LandingAuthPage initialModal="REGISTER" />} />
+          <Route path="/verify-email" element={<LandingAuthPage initialModal="VERIFY_EMAIL" />} />
           <Route
             path="/kyc"
             element={
