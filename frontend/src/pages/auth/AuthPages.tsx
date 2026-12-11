@@ -2,18 +2,61 @@ import React, { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
+  Bell,
   Check,
   CheckCircle2,
+  ChevronRight,
   Eye,
   EyeOff,
-  Smartphone,
+  Plus,
+  Search,
   Star,
+  Upload,
   X,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { apiFetch } from '../../lib/api';
 
 type AuthModalMode = 'NONE' | 'LOGIN' | 'REGISTER' | 'VERIFY_EMAIL' | 'WELCOME';
+
+const PaySplitLogoMark: React.FC<{ className?: string }> = ({ className = 'h-7 w-7' }) => (
+  <svg viewBox="0 0 32 32" fill="none" className={className} aria-hidden="true">
+    <circle cx="16" cy="16" r="14" fill="#279AF1" />
+    <path
+      d="M8.2 23.8L23.8 8.2"
+      stroke="#06080B"
+      strokeWidth="3.4"
+      strokeLinecap="round"
+    />
+  </svg>
+);
+
+const AppleLogoIcon: React.FC = () => (
+  <svg viewBox="0 0 24 24" fill="currentColor" className="h-5 w-5 text-white" aria-hidden="true">
+    <path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.96 6.32c.67-.81 1.12-1.94 1-3.07-.96.04-2.13.64-2.82 1.45-.61.7-.115 1.85-1.01 2.96 1.07.08 2.16-.53 2.83-1.34" />
+  </svg>
+);
+
+const GooglePlayIcon: React.FC = () => (
+  <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden="true">
+    <path
+      fill="#38BDF8"
+      d="M3.6 2.4c-.3.3-.5.8-.5 1.4v16.4c0 .6.2 1.1.5 1.4l.1.1 9.2-9.2v-.2L3.7 2.3l-.1.1z"
+    />
+    <path
+      fill="#FACC15"
+      d="M16 15.5l-3.1-3.1v-.2L16 9.1l.1.1 3.6 2.1c1 .6 1 1.5 0 2.1l-3.6 2-.1.1z"
+    />
+    <path
+      fill="#F43F5E"
+      d="M16.1 15.4L12.9 12.2 3.6 21.5c.3.4.9.4 1.6 0l10.9-6.1z"
+    />
+    <path
+      fill="#34D399"
+      d="M16.1 9.1L5.2 2.9c-.7-.4-1.3-.4-1.6 0l9.3 9.3 3.2-3.1z"
+    />
+  </svg>
+);
 
 export const LandingAuthPage: React.FC<{ initialModal?: AuthModalMode }> = ({
   initialModal = 'NONE',
@@ -137,40 +180,56 @@ export const LandingAuthPage: React.FC<{ initialModal?: AuthModalMode }> = ({
   const displayEmail = user?.email || regEmail || loginEmail || 'paul@paysplit.ng';
 
   return (
-    <div className="relative min-h-screen overflow-hidden bg-[#070D14] text-white">
-      {/* Subtle Radial Studio Lighting */}
-      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_70%_40%,rgba(29,139,241,0.16),transparent_55%)]" />
+    <div className="relative flex min-h-screen flex-col justify-between overflow-hidden bg-[#050608] text-white selection:bg-[#279AF1] selection:text-white">
+      {/* Studio Backdrop & Cool Slate Spotlight */}
+      <div
+        className="pointer-events-none absolute inset-0"
+        style={{
+          background:
+            'radial-gradient(58% 55% at 62% 46%, rgba(36, 49, 60, 0.52) 0%, rgba(11, 14, 18, 0.94) 58%, #040507 100%)',
+        }}
+      />
 
-      {/* Top Navigation Bar matching Screenshot 38 */}
-      <header className="relative z-10 mx-auto flex h-20 max-w-7xl items-center justify-between px-6 sm:px-10">
+      {/* Top Navigation Bar */}
+      <header className="relative z-30 mx-auto flex h-24 w-full max-w-[1380px] items-center justify-between px-6 sm:px-14">
         <button
           type="button"
           onClick={() => switchModal('NONE')}
           className="flex items-center gap-2.5 text-left"
         >
-          <div className="flex h-8 w-8 items-center justify-center rounded-full bg-[#1D8BF1] text-white">
-            <CheckCircle2 className="h-4.5 w-4.5 stroke-[2.5]" />
-          </div>
-          <span className="text-base font-bold tracking-tight text-white">Paysplit</span>
+          <PaySplitLogoMark className="h-7 w-7" />
+          <span className="text-[17px] font-semibold tracking-tight text-white">Paysplit</span>
         </button>
 
-        <nav className="hidden items-center gap-8 text-xs font-medium text-slate-300 md:flex">
-          <a href="#features" className="hover:text-white">
+        <nav className="hidden items-center gap-10 text-[13px] font-normal text-slate-200 md:flex">
+          <a
+            href="#about"
+            onClick={(e) => e.preventDefault()}
+            className="transition hover:text-white"
+          >
             About PaySplit
           </a>
-          <a href="#workflow" className="hover:text-white">
+          <a
+            href="#blog"
+            onClick={(e) => e.preventDefault()}
+            className="transition hover:text-white"
+          >
             Blog
           </a>
-          <a href="#security" className="hover:text-white">
+          <a
+            href="#contact"
+            onClick={(e) => e.preventDefault()}
+            className="transition hover:text-white"
+          >
             Contact
           </a>
         </nav>
 
-        <div className="flex items-center gap-5">
+        <div className="flex items-center gap-7">
           <button
             type="button"
             onClick={() => switchModal('LOGIN')}
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-200 hover:text-white"
+            className="inline-flex items-center gap-1.5 text-[13px] font-normal text-slate-200 transition hover:text-white"
           >
             <span>Login</span>
             <ArrowRight className="h-3.5 w-3.5" />
@@ -178,7 +237,7 @@ export const LandingAuthPage: React.FC<{ initialModal?: AuthModalMode }> = ({
           <button
             type="button"
             onClick={() => switchModal('REGISTER')}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#1D8BF1] px-4 py-2.5 text-xs font-semibold text-white shadow-sm hover:bg-[#1674CC]"
+            className="inline-flex items-center gap-2 rounded-xl bg-[#279AF1] px-5 py-3 text-[13px] font-medium text-white shadow-[0_8px_24px_rgba(39,154,241,0.28)] transition hover:bg-[#1B86D9]"
           >
             <span>Get Started</span>
             <ArrowRight className="h-3.5 w-3.5" />
@@ -186,89 +245,278 @@ export const LandingAuthPage: React.FC<{ initialModal?: AuthModalMode }> = ({
         </div>
       </header>
 
-      {/* Main Split Hero Section matching Screenshot 38 */}
-      <main className="relative z-10 mx-auto grid max-w-7xl grid-cols-1 items-center gap-12 px-6 pt-10 pb-20 sm:px-10 lg:grid-cols-12 lg:pt-16">
-        {/* Left Headline & App Store Badges */}
-        <div className="lg:col-span-5">
-          <h1 className="text-4xl leading-[1.12] font-semibold tracking-tight text-white sm:text-5xl">
-            We automate salary partitions that ignite financial clarity.
+      {/* Main Split Hero Section (1440 x 801 Figma Composition) */}
+      <main className="relative z-20 mx-auto grid w-full max-w-[1380px] flex-1 grid-cols-1 items-start gap-2 px-6 pt-8 pb-16 sm:px-14 lg:grid-cols-12 lg:pt-14 lg:pb-20">
+        {/* Left Column: Clean 4-Line Display Headline & Store Badges */}
+        <div className="z-30 lg:col-span-5">
+          <h1 className="text-[42px] leading-[1.07] font-normal tracking-[-0.025em] text-white sm:text-[54px] xl:text-[60px]">
+            We automate
+            <br />
+            salary partitions
+            <br />
+            that ignite
+            <br />
+            financial clarity.
           </h1>
-          <p className="mt-5 max-w-md text-sm leading-relaxed text-slate-400">
-            Receive your salary into a dedicated virtual account and automatically split funds into
-            goal wallets and family beneficiaries the second payroll arrives.
-          </p>
 
-          <div className="mt-8 flex flex-wrap items-center gap-3">
+          <div className="mt-7 flex flex-wrap items-center gap-3">
             <button
               type="button"
               onClick={() => switchModal('REGISTER')}
-              className="flex items-center gap-2.5 rounded-xl border border-white/15 bg-white/5 px-4 py-2.5 text-left hover:bg-white/10"
+              className="flex items-center gap-3 rounded-xl border border-white/15 bg-[#15181C]/95 px-4 py-2.5 text-left transition hover:border-white/30 hover:bg-[#1D2228]"
             >
-              <Smartphone className="h-5 w-5 text-white" />
-              <div>
-                <p className="text-[9px] text-slate-400">Download on the</p>
-                <p className="text-xs font-semibold text-white">App Store</p>
+              <AppleLogoIcon />
+              <div className="leading-tight">
+                <p className="text-[9px] font-normal text-slate-300">Download on the</p>
+                <p className="text-[14px] font-semibold tracking-tight text-white">App Store</p>
               </div>
             </button>
 
             <button
               type="button"
               onClick={() => switchModal('REGISTER')}
-              className="flex items-center gap-2.5 rounded-xl border border-white/15 bg-white/5 px-4 py-2.5 text-left hover:bg-white/10"
+              className="flex items-center gap-3 rounded-xl border border-white/15 bg-[#15181C]/95 px-4 py-2.5 text-left transition hover:border-white/30 hover:bg-[#1D2228]"
             >
-              <Smartphone className="h-5 w-5 text-sky-400" />
-              <div>
-                <p className="text-[9px] text-slate-400">Download on</p>
-                <p className="text-xs font-semibold text-white">Google play</p>
+              <GooglePlayIcon />
+              <div className="leading-tight">
+                <p className="text-[9px] font-normal text-slate-300">Download on</p>
+                <p className="text-[14px] font-semibold tracking-tight text-white">Google play</p>
               </div>
             </button>
           </div>
         </div>
 
-        {/* Right Angled MacBook Dashboard Preview matching Screenshot 38 */}
-        <div className="lg:col-span-7">
-          <div className="mx-auto max-w-2xl rounded-2xl border border-slate-700/80 bg-white p-3 text-slate-900 shadow-[0_30px_90px_rgba(0,0,0,0.75)]">
-            {/* Mock Browser Top Bar */}
-            <div className="mb-2 flex items-center justify-between border-b border-slate-100 px-2 pb-2">
-              <div className="flex items-center gap-1.5">
-                <span className="h-2.5 w-2.5 rounded-full bg-rose-400" />
-                <span className="h-2.5 w-2.5 rounded-full bg-amber-400" />
-                <span className="h-2.5 w-2.5 rounded-full bg-emerald-400" />
+        {/* Right Column: Pulled Close to Left Headline, Top Aligned with "salary partitions", Resting Flush on Table Edge */}
+        <div className="relative z-20 flex items-start justify-start lg:col-span-7 lg:mt-[64px] lg:-ml-12">
+          <div
+            className="relative w-full max-w-[770px] select-none"
+            style={{
+              perspective: '1550px',
+            }}
+          >
+            {/* Tilted MacBook Pro Display Lid with Protruding Right Aluminum Edge */}
+            <div
+              className="relative mx-auto w-[86%] origin-bottom-left rounded-t-[18px] border-t-[5px] border-r-[12px] border-b-[4px] border-l-[5px] border-t-[#1A1D22] border-r-[#2F353F] border-b-[#14171B] border-l-[#1A1D22] bg-[#0B0E12] shadow-[-22px_34px_90px_rgba(0,0,0,0.95)] ring-1 ring-white/20"
+              style={{
+                transform: 'rotateY(-26deg) rotateX(6deg) rotateZ(-4.2deg)',
+              }}
+            >
+              {/* MacBook Camera Notch */}
+              <div className="absolute top-0 left-1/2 z-30 h-2.5 w-16 -translate-x-1/2 rounded-b-md bg-[#0E1013]" />
+
+              {/* Inner Screen Viewport */}
+              <div className="overflow-hidden rounded-t-[12px] bg-[#F4F6F9] text-slate-900">
+                {/* App Top Bar inside Screen */}
+                <div className="flex items-center justify-between border-b border-slate-200/80 bg-white px-3.5 py-1.5">
+                  <div className="flex items-center gap-1.5">
+                    <PaySplitLogoMark className="h-3.5 w-3.5" />
+                    <span className="text-[9px] font-bold text-slate-900">Paysplit</span>
+                  </div>
+
+                  <div className="hidden items-center gap-3.5 text-[7.5px] font-medium text-slate-500 sm:flex">
+                    <span className="border-b-2 border-[#279AF1] pb-0.5 font-semibold text-slate-900">
+                      Dashboard
+                    </span>
+                    <span>Transactions</span>
+                    <span>My Wallets</span>
+                    <span>Split Rules</span>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 text-slate-500">
+                    <Search className="h-2.5 w-2.5" />
+                    <Bell className="h-2.5 w-2.5" />
+                    <div className="flex items-center gap-1 rounded-full bg-slate-100 px-1.5 py-0.5">
+                      <span className="h-2.5 w-2.5 rounded-full bg-amber-500" />
+                      <span className="text-[7px] font-semibold text-slate-700">Paul</span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Dark Greeting Banner + Dark Obsidian Notification Card */}
+                <div className="relative bg-gradient-to-r from-[#070A10] via-[#0B1728] to-[#08111E] px-4 pt-3 pb-8 text-white">
+                  <div className="flex items-start justify-between gap-2.5">
+                    <div className="pt-3.5">
+                      <p className="text-[12.5px] font-semibold tracking-tight text-white">
+                        Good Afternoon, Paul!
+                      </p>
+                      <p className="mt-0.5 text-[6.5px] text-slate-400">
+                        Saturday, December 25th, 2025
+                      </p>
+                    </div>
+
+                    {/* Floating Obsidian Glass Notification Card */}
+                    <div className="w-36 rounded-lg border border-white/10 bg-[#0A0D13]/95 p-2 shadow-xl">
+                      <div className="flex items-center justify-between text-[6.5px]">
+                        <span className="flex items-center gap-1 font-medium text-sky-400">
+                          <span className="h-1.5 w-1.5 rounded-full bg-sky-400" />
+                          Notification
+                        </span>
+                        <span className="inline-flex items-center text-sky-400">
+                          View <ChevronRight className="h-2 w-2" />
+                        </span>
+                      </div>
+                      <p className="mt-1.5 text-[6px] leading-snug text-slate-300">
+                        Automated salary split rule executed cleanly across active vaults.
+                      </p>
+                      <div className="mt-2 flex items-center justify-center gap-1">
+                        <span className="h-0.5 w-3 rounded-full bg-sky-400" />
+                        <span className="h-0.5 w-1.5 rounded-full bg-white/25" />
+                        <span className="h-0.5 w-1.5 rounded-full bg-white/25" />
+                      </div>
+                    </div>
+
+                    {/* Export & Create Wallet Buttons */}
+                    <div className="flex items-center gap-1.5 pt-3.5">
+                      <span className="inline-flex items-center gap-1 rounded-md border border-white/15 bg-white/5 px-2 py-1 text-[6.5px] text-slate-200">
+                        Export <Upload className="h-2 w-2" />
+                      </span>
+                      <span className="inline-flex items-center gap-1 rounded-md bg-[#279AF1] px-2 py-1 text-[6.5px] font-semibold text-white">
+                        <Plus className="h-2 w-2" /> Create Wallet
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Overlapping 4 KPI Cards */}
+                <div className="-mt-5 grid grid-cols-4 gap-2 px-3.5">
+                  <div className="rounded-lg border border-slate-100 bg-white p-2 shadow-xs">
+                    <p className="text-[6px] font-medium text-slate-400">Unallocated Balance</p>
+                    <p className="mt-0.5 text-[10.5px] font-extrabold text-slate-900">₦850,000</p>
+                    <p className="mt-1 truncate text-[5.5px] text-slate-400">
+                      9043286401 • <span className="text-[#1D8BF1]">Copy</span>
+                    </p>
+                  </div>
+
+                  <div className="rounded-lg border border-sky-100 bg-[#F2F8FF] p-2">
+                    <div className="flex items-center justify-between">
+                      <p className="text-[6px] font-medium text-slate-500">Split Allocation</p>
+                      <ChevronRight className="h-2 w-2 text-slate-400" />
+                    </div>
+                    <p className="mt-0.5 text-[10.5px] font-extrabold text-slate-900">₦612,500</p>
+                    <p className="mt-1 text-[5.5px] font-semibold text-emerald-600">
+                      ▲ 72% of Salary
+                    </p>
+                  </div>
+
+                  <div className="rounded-lg border border-sky-100 bg-[#F2F8FF] p-2">
+                    <div className="flex items-center justify-between">
+                      <p className="text-[6px] font-medium text-slate-500">Total in Wallets</p>
+                      <ChevronRight className="h-2 w-2 text-slate-400" />
+                    </div>
+                    <p className="mt-0.5 text-[10.5px] font-extrabold text-slate-900">₦1,610,000</p>
+                    <p className="mt-1 text-[5.5px] text-slate-500">Active Vaults • 4 Target</p>
+                  </div>
+
+                  <div className="rounded-lg border border-sky-100 bg-[#F2F8FF] p-2">
+                    <div className="flex items-center justify-between">
+                      <p className="text-[6px] font-medium text-slate-500">Next Split Run</p>
+                      <ChevronRight className="h-2 w-2 text-slate-400" />
+                    </div>
+                    <p className="mt-0.5 text-[10.5px] font-extrabold text-slate-900">Nov 25, 2026</p>
+                    <p className="mt-1 text-[5.5px] font-semibold text-rose-500">Scheduled</p>
+                  </div>
+                </div>
+
+                {/* Bottom Analytics Strip: First 2 Bar Groups + Tip of 3rd Bar Group + Full Donut */}
+                <div className="grid grid-cols-12 gap-2 px-3.5 pt-2 pb-1">
+                  {/* Left 7 Cols: Cash Flow Bar Chart */}
+                  <div className="col-span-7 rounded-lg border border-slate-100 bg-white p-2.5 pb-0">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <p className="text-[6.5px] font-semibold text-slate-700">
+                          Salary Allocation &amp; Split Cash Flow
+                        </p>
+                        <p className="mt-0.5 text-[9.5px] font-extrabold text-slate-900">
+                          ₦850,000
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2 text-[5.5px] text-slate-400">
+                        <span className="flex items-center gap-1">
+                          <span className="h-1.5 w-1.5 rounded-full bg-[#279AF1]" /> Savings
+                        </span>
+                        <span className="flex items-center gap-1">
+                          <span className="h-1.5 w-1.5 rounded-full bg-amber-400" /> Spending
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Bars positioned so 1st & 2nd show clearly and only the tip of the 3rd peeks above the laptop hinge */}
+                    <div className="mt-2 flex h-14 items-end justify-start gap-5 px-2">
+                      {/* Group 1 (Left) */}
+                      <div className="flex items-end gap-1">
+                        <span className="h-10 w-2.5 rounded-t-xs bg-[#279AF1]" />
+                        <span className="h-7 w-2.5 rounded-t-xs bg-sky-200" />
+                      </div>
+                      {/* Group 2 (Middle) */}
+                      <div className="flex items-end gap-1">
+                        <span className="h-12 w-2.5 rounded-t-xs bg-[#279AF1]" />
+                        <span className="h-9 w-2.5 rounded-t-xs bg-sky-200" />
+                      </div>
+                      {/* Group 3 (Only Top Tip Visible Above Laptop Hinge) */}
+                      <div className="flex items-end gap-1">
+                        <span className="h-6 w-2.5 rounded-t-xs bg-[#279AF1]" />
+                        <span className="h-4 w-2.5 rounded-t-xs bg-sky-200" />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Right 5 Cols: Salary Partition Donut */}
+                  <div className="col-span-5 rounded-lg border border-slate-100 bg-white p-2.5 pb-1">
+                    <div className="flex items-center justify-between">
+                      <p className="text-[6.5px] font-semibold text-slate-700">Salary Partition</p>
+                      <span className="text-[5.5px] font-semibold text-[#1D8BF1]">
+                        Edit Rule &gt;
+                      </span>
+                    </div>
+
+                    <div className="mt-1.5 flex flex-col items-center justify-center">
+                      <div
+                        className="flex h-15 w-15 items-center justify-center rounded-full shadow-inner"
+                        style={{
+                          background:
+                            'conic-gradient(#1D8BF1 0% 48%, #0F172A 48% 78%, #E2E8F0 78% 100%)',
+                        }}
+                      >
+                        <div className="flex h-9 w-9 flex-col items-center justify-center rounded-full bg-white text-center">
+                          <span className="text-[4.5px] text-slate-400">Remaining</span>
+                          <span className="text-[6.5px] font-extrabold text-slate-900">
+                            ₦237,500
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
               </div>
-              <span className="text-[10px] font-medium text-slate-400">app.paysplit.ng/dashboard</span>
-              <span className="text-[10px] font-semibold text-[#1D8BF1]">Paul</span>
             </div>
 
-            {/* Mini Dashboard Hero Preview */}
-            <div className="rounded-xl bg-gradient-to-r from-[#091221] to-[#13294B] p-4 text-white">
-              <p className="text-sm font-bold">Good Afternoon, Paul!</p>
-              <p className="text-[10px] text-slate-300">Automated Salary Partition Active</p>
-            </div>
-
-            {/* Mini KPI Strip Preview */}
-            <div className="mt-3 grid grid-cols-3 gap-2.5">
-              <div className="rounded-xl bg-slate-50 p-3">
-                <p className="text-[10px] text-slate-500">Unallocated Balance</p>
-                <p className="mt-1 text-sm font-extrabold text-slate-900">₦850,000</p>
+            {/* Sleek Space-Gray MacBook Pro Unibody Base Extending Left Directly Along Table Edge */}
+            <div
+              className="relative z-30 -mt-5 -ml-[12%] h-5 w-[108%] origin-bottom-left rounded-l-xl rounded-r-lg border-t border-r-4 border-t-white/25 border-r-[#3A404A] bg-gradient-to-b from-[#494E56] via-[#2B2F35] to-[#14161A] shadow-[-12px_12px_24px_rgba(0,0,0,0.95)]"
+              style={{
+                transform: 'rotateY(-22deg) rotateZ(-3.6deg)',
+              }}
+            >
+              {/* Subtle Side Port & Rubber Foot Detail */}
+              <div className="absolute top-1.5 left-10 flex items-center gap-2">
+                <span className="h-1.5 w-4 rounded-full bg-[#111317] ring-1 ring-white/10" />
+                <span className="h-1.5 w-4 rounded-full bg-[#111317] ring-1 ring-white/10" />
               </div>
-              <div className="rounded-xl bg-[#F2F8FF] p-3">
-                <p className="text-[10px] text-slate-500">Split Allocation</p>
-                <p className="mt-1 text-sm font-extrabold text-slate-900">₦612,500</p>
-              </div>
-              <div className="rounded-xl bg-[#F2F8FF] p-3">
-                <p className="text-[10px] text-slate-500">Total in Wallets</p>
-                <p className="mt-1 text-sm font-extrabold text-slate-900">₦1,610,000</p>
-              </div>
+              <div className="absolute -bottom-1 left-7 h-1.5 w-8 rounded-b-full bg-[#090A0D]" />
             </div>
           </div>
-          {/* Laptop Base Lip */}
-          <div className="mx-auto h-3 w-[94%] rounded-b-2xl bg-gradient-to-r from-slate-700 via-slate-500 to-slate-700 shadow-xl" />
         </div>
       </main>
 
-      {/* MODAL 1: Welcome Back! Login Modal (Screenshot 39) */}
+      {/* Architectural Studio Table Surface Flush Directly Under the Laptop Base */}
+      <div
+        className="pointer-events-none absolute right-[-6%] bottom-[-24px] left-[-6%] z-10 h-40 origin-bottom-left -rotate-[3.6deg] border-t border-white/15 bg-gradient-to-b from-[#1B1F26] via-[#0E1115] to-[#050608] shadow-[0_-20px_50px_rgba(0,0,0,0.9)]"
+        aria-hidden="true"
+      />
+
+      {/* MODAL 1: Welcome Back! Login Modal */}
       {modal === 'LOGIN' && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm">
           <div className="relative w-full max-w-md rounded-3xl bg-white p-7 text-slate-900 shadow-2xl">
             <button
               type="button"
@@ -368,9 +616,9 @@ export const LandingAuthPage: React.FC<{ initialModal?: AuthModalMode }> = ({
         </div>
       )}
 
-      {/* MODAL 2: Create an Account Modal (Screenshot 40) */}
+      {/* MODAL 2: Create an Account Modal */}
       {modal === 'REGISTER' && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm">
           <div className="relative w-full max-w-md rounded-3xl bg-white p-7 text-slate-900 shadow-2xl">
             <button
               type="button"
@@ -469,9 +717,9 @@ export const LandingAuthPage: React.FC<{ initialModal?: AuthModalMode }> = ({
         </div>
       )}
 
-      {/* MODAL 3: Please Check Your Email Verification Modal (Screenshot 41) */}
+      {/* MODAL 3: Please Check Your Email Verification Modal */}
       {modal === 'VERIFY_EMAIL' && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm">
           <div className="relative w-full max-w-md rounded-3xl bg-white p-7 text-center text-slate-900 shadow-2xl">
             <button
               type="button"
@@ -550,9 +798,9 @@ export const LandingAuthPage: React.FC<{ initialModal?: AuthModalMode }> = ({
         </div>
       )}
 
-      {/* MODAL 4: Welcome to PaySplit Celebratory Modal (Screenshot 42) */}
+      {/* MODAL 4: Welcome to PaySplit Celebratory Modal */}
       {modal === 'WELCOME' && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm">
           <div className="w-full max-w-md rounded-3xl bg-white p-7 text-center text-slate-900 shadow-2xl">
             <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-gradient-to-b from-slate-900 to-[#1D8BF1] text-white shadow-md">
               <Check className="h-8 w-8 stroke-[3]" />
