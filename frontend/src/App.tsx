@@ -11,6 +11,7 @@ import { BeneficiaryDetailPage } from './pages/customer/BeneficiaryDetailPage';
 import { AdminOverviewPage } from './pages/admin/AdminOverviewPage';
 import { ManageUsersPage } from './pages/admin/ManageUsersPage';
 import { AdminUserDetailPage } from './pages/admin/AdminUserDetailPage';
+import { CompleteKycPage } from './pages/customer/CompleteKycPage';
 
 const ProtectedRoute: React.FC<{
   children: React.ReactNode;
@@ -126,6 +127,15 @@ export function App() {
         </Routes>
       </BrowserRouter>
     </AuthProvider>
+
+            <Route
+            path="/kyc"
+            element={
+              <ProtectedRoute>
+                <CompleteKycPage />
+              </ProtectedRoute>
+            }
+          />
   );
 }
 
