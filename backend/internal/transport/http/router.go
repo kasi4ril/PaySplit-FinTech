@@ -18,6 +18,7 @@ type RouterDeps struct {
 	KycHandler         *handlers.KycHandler
 	DestinationHandler *handlers.DestinationHandler
 	SplitHandler       *handlers.SplitHandler
+	ExportHandler      *handlers.ExportHandler
 	AdminHandler       *handlers.AdminHandler
 	KycRepo            *postgres.KycBankingRepository
 	AllowedOrigin      string
@@ -36,7 +37,6 @@ func NewRouter(deps RouterDeps) http.Handler {
 	})
 
 	r.Route("/api/v1", func(api chi.Router) {
-		// Provider Webhooks (HMAC verified inside handler)
 		if deps.SplitHandler != nil {
 			api.Post("/webhooks/hepaid", deps.SplitHandler.HandleHePaidWebhook)
 		}
@@ -75,7 +75,11 @@ func NewRouter(deps RouterDeps) http.Handler {
 				authed.Get("/transactions", deps.SplitHandler.ListTransactions)
 			}
 
-			// Restricted financial execution routes (blocked until KYC == APPROVED)
+			if deps.ExportHandler != nil {
+				authed.Get("/exports/transactions.csv", deps.ExportHandler.ExportTransactionsCSV)
+				authed.Get("/exports/executions/{executionID}/receipt.pdf", deps.ExportHandler.ExportSplitReceiptPDF)
+			}
+
 			authed.Group(func(verified chi.Router) {
 				if deps.KycRepo != nil {
 					verified.Use(middleware.RequireApprovedKyc(deps.KycRepo))
@@ -86,7 +90,6 @@ func NewRouter(deps RouterDeps) http.Handler {
 				}
 			})
 
-			// Admin-only routes
 			authed.Route("/admin", func(admin chi.Router) {
 				admin.Use(middleware.RequireRole("ADMIN"))
 				if deps.AdminHandler != nil {
