@@ -10,10 +10,12 @@ import (
 	"time"
 
 	"github.com/joho/godotenv"
-	"github.com/shwarjikhatang/paysplit/backend/internal/adapters/dojah"
 	"github.com/shwarjikhatang/paysplit/backend/internal/adapters/hepaid"
 	"github.com/shwarjikhatang/paysplit/backend/internal/adapters/postgres"
+	"github.com/shwarjikhatang/paysplit/backend/internal/adapters/prembly"
+	"github.com/shwarjikhatang/paysplit/backend/internal/adapters/resend"
 	"github.com/shwarjikhatang/paysplit/backend/internal/adapters/zeptomail"
+	"github.com/shwarjikhatang/paysplit/backend/internal/ports"
 	"github.com/shwarjikhatang/paysplit/backend/internal/service"
 	httptransport "github.com/shwarjikhatang/paysplit/backend/internal/transport/http"
 	"github.com/shwarjikhatang/paysplit/backend/internal/transport/http/handlers"
@@ -44,8 +46,18 @@ func main() {
 	destRepo := postgres.NewDestinationRepository(pool)
 	ledgerRepo := postgres.NewLedgerSplitRepository(pool)
 
-	var mailer *zeptomail.Adapter
-	if os.Getenv("SMTP_HOST") != "" && os.Getenv("SMTP_PASS") != "" {
+	var mailer ports.EmailSender
+	if os.Getenv("RESEND_API_KEY") != "" {
+		fromAddr := os.Getenv("RESEND_FROM_EMAIL")
+		if fromAddr == "" {
+			fromAddr = os.Getenv("SMTP_FROM_ADDRESS")
+		}
+		mailer = resend.NewAdapter(resend.Config{
+			APIKey:      os.Getenv("RESEND_API_KEY"),
+			FromAddress: fromAddr,
+			FromName:    os.Getenv("SMTP_FROM_NAME"),
+		})
+	} else if os.Getenv("SMTP_HOST") != "" && os.Getenv("SMTP_PASS") != "" {
 		mailer = zeptomail.NewAdapter(zeptomail.Config{
 			Host:        os.Getenv("SMTP_HOST"),
 			Port:        os.Getenv("SMTP_PORT"),
@@ -56,11 +68,14 @@ func main() {
 		})
 	}
 
-	dojahAdapter := dojah.NewAdapter(dojah.Config{
-		BaseURL:       os.Getenv("DOJAH_BASE_URL"),
-		AppID:         os.Getenv("DOJAH_APP_ID"),
-		PrivateKey:    os.Getenv("DOJAH_PRIVATE_KEY"),
-		WebhookSecret: os.Getenv("DOJAH_WEBHOOK_SECRET"),
+	premblySecret := os.Getenv("PREMBLY_SECRET_KEY")
+	if premblySecret == "" {
+		premblySecret = os.Getenv("PREMBLY_API_KEY")
+	}
+	verifier := prembly.NewAdapter(prembly.Config{
+		BaseURL:       os.Getenv("PREMBLY_BASE_URL"),
+		SecretKey:     premblySecret,
+		WebhookSecret: os.Getenv("PREMBLY_WEBHOOK_SECRET"),
 	})
 
 	hepaidAdapter := hepaid.NewAdapter(hepaid.Config{
@@ -81,7 +96,7 @@ func main() {
 	}
 
 	authSvc := service.NewAuthService(authRepo, mailer, os.Getenv("JWT_SECRET"), frontendURL)
-	kycSvc := service.NewKycService(authRepo, kycRepo, dojahAdapter, hepaidAdapter, mailer)
+	kycSvc := service.NewKycService(authRepo, kycRepo, verifier, hepaidAdapter, mailer)
 	destSvc := service.NewDestinationService(destRepo, kycRepo, authRepo, hepaidAdapter, encSecret)
 	orchestrator := service.NewSplitOrchestrator(ledgerRepo, kycRepo, destRepo, destSvc, authRepo, hepaidAdapter, mailer)
 
@@ -118,7 +133,7 @@ func main() {
 	}
 
 	go func() {
-		logger.Info("PaySplit API listening", "port", port)
+		logger.Info("starting paysplit api", "port", port)
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			logger.Error("server error", "err", err)
 			os.Exit(1)
@@ -126,8 +141,11 @@ func main() {
 	}()
 
 	<-ctx.Done()
-	logger.Info("shutting down gracefully...")
+	logger.Info("shutting down paysplit api")
+
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	_ = srv.Shutdown(shutdownCtx)
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		logger.Error("graceful shutdown failed", "err", err)
+	}
 }

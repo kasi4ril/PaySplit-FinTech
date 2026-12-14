@@ -132,13 +132,16 @@ export const LandingAuthPage: React.FC<{ initialModal?: AuthModalMode }> = ({
           last_name: lastName.trim(),
           email: regEmail.trim(),
           password: regPassword,
+          confirm_password: regPassword,
         }),
       });
       if (res.dev_verification_token) {
         sessionStorage.setItem('paysplit_dev_verify_token', res.dev_verification_token);
         setDevToken(res.dev_verification_token);
       }
-      await loginWithToken(res.access_token, res.user);
+      if (res.access_token && res.user) {
+        await loginWithToken(res.access_token, res.user);
+      }
       setModal('VERIFY_EMAIL');
     } catch (err: any) {
       setError(err?.message || 'Could not create account');
