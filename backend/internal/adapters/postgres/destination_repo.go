@@ -17,43 +17,43 @@ var (
 )
 
 type WalletRecord struct {
-	ID              string
-	UserID          string
-	LedgerAccountID string
-	Name            string
-	Category        string
-	TargetKobo      *int64
-	Description     *string
-	BalanceKobo     int64
-	CreatedAt       time.Time
+	ID              string    `json:"id"`
+	UserID          string    `json:"user_id"`
+	LedgerAccountID string    `json:"ledger_account_id"`
+	Name            string    `json:"name"`
+	Category        string    `json:"category"`
+	TargetKobo      *int64    `json:"target_kobo"`
+	Description     *string   `json:"description"`
+	BalanceKobo     int64     `json:"balance_kobo"`
+	CreatedAt       time.Time `json:"created_at"`
 }
 
 type BeneficiaryRecord struct {
-	ID                     string
-	UserID                 string
-	Name                   string
-	Category               string
-	BankCode               string
-	BankName               string
-	AccountNumberEncrypted string
-	AccountNumberMasked    string
-	AccountName            string
-	Narration              *string
-	CreatedAt              time.Time
+	ID                     string    `json:"id"`
+	UserID                 string    `json:"user_id"`
+	Name                   string    `json:"name"`
+	Category               string    `json:"category"`
+	BankCode               string    `json:"bank_code"`
+	BankName               string    `json:"bank_name"`
+	AccountNumberEncrypted string    `json:"-"`
+	AccountNumberMasked    string    `json:"account_number_masked"`
+	AccountName            string    `json:"account_name"`
+	Narration              *string   `json:"narration"`
+	CreatedAt              time.Time `json:"created_at"`
 }
 
 type SplitRuleRecord struct {
-	ID              string
-	UserID          string
-	Name            string
-	DestinationType string
-	WalletID        *string
-	BeneficiaryID   *string
-	AllocationType  string
-	AllocationValue int64
-	Priority        int
-	Status          string
-	CreatedAt       time.Time
+	ID              string    `json:"id"`
+	UserID          string    `json:"user_id"`
+	Name            string    `json:"name"`
+	DestinationType string    `json:"destination_type"`
+	WalletID        *string   `json:"wallet_id"`
+	BeneficiaryID   *string   `json:"beneficiary_id"`
+	AllocationType  string    `json:"allocation_type"`
+	AllocationValue int64     `json:"allocation_value"`
+	Priority        int       `json:"priority"`
+	Status          string    `json:"status"`
+	CreatedAt       time.Time `json:"created_at"`
 }
 
 type DestinationRepository struct {

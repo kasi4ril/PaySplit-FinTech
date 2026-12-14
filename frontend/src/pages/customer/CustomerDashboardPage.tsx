@@ -109,7 +109,7 @@ export const CustomerDashboardPage: React.FC = () => {
     setRunningSplit(true);
     setBannerMsg(null);
     try {
-      const res = await apiFetch<any>('/api/v1/splits/execute', { method: 'POST' });
+      const res = await apiFetch<any>('/api/v1/splits/run', { method: 'POST' });
       setBannerMsg(
         `Split executed (${res.status}): distributed ${formatNaira(res.total_allocated_kobo)} across active rules.`
       );
@@ -139,14 +139,11 @@ export const CustomerDashboardPage: React.FC = () => {
   const handleStep1Save = async () => {
     setWizardBusy(true);
     try {
-      await apiFetch('/api/v1/profile', {
+      await apiFetch('/api/v1/me/profile-setup', {
         method: 'PUT',
         body: JSON.stringify({
-          first_name: user?.first_name || 'Customer',
-          last_name: user?.last_name || 'User',
           country_code: user?.country_code || 'NG',
           phone_e164: user?.phone_e164 || '+2348000000000',
-          expected_salary_day: Number(payday),
         }),
       });
       await refreshUser();
