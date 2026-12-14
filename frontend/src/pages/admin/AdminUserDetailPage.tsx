@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, Ban, CheckCircle, Wallet as WalletIcon } from 'lucide-react';
+import { ArrowDownLeft, ArrowLeft, Ban, CheckCircle, Wallet as WalletIcon } from 'lucide-react';
 import { AdminLayout } from '../../components/AdminLayout';
 import { apiFetch, formatNaira } from '../../lib/api';
 
@@ -8,6 +8,8 @@ export const AdminUserDetailPage: React.FC = () => {
   const { userId } = useParams<{ userId: string }>();
   const [detail, setDetail] = useState<any>(null);
   const [busy, setBusy] = useState(false);
+  const [simAmountNaira, setSimAmountNaira] = useState('500000');
+  const [simBusy, setSimBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
   const loadDetail = async () => {
@@ -15,14 +17,44 @@ export const AdminUserDetailPage: React.FC = () => {
     try {
       const res = await apiFetch<any>(`/api/v1/admin/users/${userId}`);
       setDetail(res);
-    } catch {
-      // ignore
+    } catch (err: any) {
+      setMessage(err?.message || 'Unable to load customer details.');
     }
   };
 
   useEffect(() => {
     void loadDetail();
   }, [userId]);
+
+  const handleSimulatePayIn = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!userId) return;
+    const amountKobo = Math.round(Number(simAmountNaira) * 100);
+    if (!Number.isFinite(amountKobo) || amountKobo <= 0) {
+      setMessage('Enter a valid positive Naira amount.');
+      return;
+    }
+
+    setSimBusy(true);
+    setMessage(null);
+    try {
+      const exec = await apiFetch<any>('/api/v1/admin/pay-ins', {
+        method: 'POST',
+        body: JSON.stringify({
+          user_id: userId,
+          amount_kobo: amountKobo,
+        }),
+      });
+      setMessage(
+        `Simulated ${formatNaira(amountKobo)} salary pay-in (${exec.status || 'COMPLETED'}). Allocated: ${formatNaira(exec.allocated_kobo ?? 0)}, Remaining in Salary Account: ${formatNaira(exec.remaining_kobo ?? 0)}.`
+      );
+      await loadDetail();
+    } catch (err: any) {
+      setMessage(err?.message || 'Pay-in simulation failed.');
+    } finally {
+      setSimBusy(false);
+    }
+  };
 
   const toggleSuspend = async () => {
     if (!userId || !detail?.user) return;
@@ -113,7 +145,9 @@ export const AdminUserDetailPage: React.FC = () => {
 
         <div className="rounded-2xl border border-slate-200/80 bg-white p-5">
           <p className="text-xs font-medium text-slate-500">KYC &amp; Standing</p>
-          <p className="mt-2 text-2xl font-bold text-slate-900">{u?.status || 'ACTIVE'}</p>
+          <p className="mt-2 text-2xl font-bold text-slate-900">
+            {detail?.kyc_status || 'NOT_STARTED'}
+          </p>
           <p className="mt-1 text-[11px] text-slate-400">
             Email Verified: {u?.email_verified ? 'Yes' : 'No'} • Payday:{' '}
             {u?.expected_salary_day ? `${u.expected_salary_day}th` : 'Not set'}
@@ -127,6 +161,37 @@ export const AdminUserDetailPage: React.FC = () => {
           </p>
           <p className="mt-1 text-[11px] text-slate-400">Automated salary partition configuration</p>
         </div>
+      </div>
+
+      <div className="mt-6 rounded-2xl border border-slate-200/80 bg-white p-5">
+        <h2 className="text-sm font-bold text-slate-900">Simulate Salary Pay-In</h2>
+        <p className="mt-1 text-xs text-slate-500">
+          Credits the customer&apos;s salary virtual account and runs active split rules automatically.
+        </p>
+        <form onSubmit={handleSimulatePayIn} className="mt-4 flex flex-wrap items-end gap-3">
+          <div>
+            <label className="block text-[11px] font-semibold text-slate-600">
+              Amount (NGN ₦)
+            </label>
+            <input
+              type="number"
+              min="1"
+              step="0.01"
+              value={simAmountNaira}
+              onChange={(e) => setSimAmountNaira(e.target.value)}
+              className="mt-1 h-10 w-56 rounded-xl border border-slate-200 px-3 text-xs font-semibold text-slate-900 focus:border-[#1D8BF1] focus:outline-none"
+              required
+            />
+          </div>
+          <button
+            type="submit"
+            disabled={simBusy}
+            className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#1D8BF1] px-4 text-xs font-semibold text-white hover:bg-[#1674CC] disabled:opacity-50"
+          >
+            <ArrowDownLeft className="h-4 w-4" />
+            <span>{simBusy ? 'Simulating...' : 'Simulate Pay-In'}</span>
+          </button>
+        </form>
       </div>
 
       <div className="mt-6 rounded-2xl border border-slate-200/80 bg-white p-5">
