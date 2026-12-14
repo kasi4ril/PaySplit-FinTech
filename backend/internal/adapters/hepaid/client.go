@@ -32,7 +32,32 @@ func NewAdapter(cfg Config) *Adapter {
 	}
 }
 
+func sandboxAccountNumber(userID string) string {
+	sum := sha256.Sum256([]byte(userID))
+	var num uint64
+	for i := 0; i < 6; i++ {
+		num = (num << 8) | uint64(sum[i])
+	}
+	return fmt.Sprintf("90%08d", num%100000000)
+}
+
 func (a *Adapter) ProvisionVirtualAccount(ctx context.Context, req ports.VirtualAccountRequest) (ports.VirtualAccountDetails, error) {
+	if a.cfg.BaseURL == "" || a.cfg.SecretKey == "" {
+		shortID := req.UserID
+		if len(shortID) > 8 {
+			shortID = shortID[:8]
+		}
+		fullName := fmt.Sprintf("PaySplit - %s %s", req.FirstName, req.LastName)
+		return ports.VirtualAccountDetails{
+			Provider:           "HEPAID_SANDBOX",
+			ProviderAccountRef: "va_sandbox_" + shortID,
+			AccountNumber:      sandboxAccountNumber(req.UserID),
+			AccountName:        fullName,
+			BankName:           "Wema Bank",
+			BankCode:           "035",
+		}, nil
+	}
+
 	payload := map[string]any{
 		"customer_id": req.UserID,
 		"first_name":  req.FirstName,
