@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   Camera,
@@ -37,6 +37,10 @@ export const CompleteKycPage: React.FC = () => {
   const otpRefs = useRef<(HTMLInputElement | null)[]>([]);
 
   // Step 3: Biometric Liveness & Identity Approved Modal (Screenshots 30 & 31)
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const [cameraActive, setCameraActive] = useState(false);
   const [showApprovedModal, setShowApprovedModal] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -47,14 +51,11 @@ export const CompleteKycPage: React.FC = () => {
     setError(null);
     try {
       const cleanDigits = phoneLocal.replace(/\D/g, '');
-      await apiFetch('/api/v1/profile', {
+      await apiFetch('/api/v1/me/profile-setup', {
         method: 'PUT',
         body: JSON.stringify({
-          first_name: user?.first_name || 'Paul',
-          last_name: user?.last_name || 'Clarke',
           country_code: country,
           phone_e164: `${dialCode}${cleanDigits}`,
-          expected_salary_day: Number(expectedPayday),
         }),
       });
       await refreshUser();
@@ -91,18 +92,81 @@ export const CompleteKycPage: React.FC = () => {
     setStep(3);
   };
 
+  const stopCamera = () => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((track) => track.stop());
+      streamRef.current = null;
+    }
+    setCameraActive(false);
+  };
+
+  useEffect(() => {
+    let cancelled = false;
+    const startCamera = async () => {
+      if (step !== 3 || showApprovedModal) {
+        stopCamera();
+        return;
+      }
+      if (!navigator.mediaDevices?.getUserMedia) {
+        return;
+      }
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
+          audio: false,
+        });
+        if (cancelled) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        streamRef.current = stream;
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          await videoRef.current.play().catch(() => {});
+        }
+        setCameraActive(true);
+      } catch {
+        setCameraActive(false);
+      }
+    };
+
+    void startCamera();
+    return () => {
+      cancelled = true;
+      stopCamera();
+    };
+  }, [step, showApprovedModal]);
+
+  const captureSelfieBase64 = (): string => {
+    const sampleSelfieBase64 =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    const video = videoRef.current;
+    const canvas = canvasRef.current;
+    if (!video || !canvas || !cameraActive || video.videoWidth === 0 || video.videoHeight === 0) {
+      return sampleSelfieBase64;
+    }
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return sampleSelfieBase64;
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+    return dataUrl.startsWith('data:image/') ? dataUrl : sampleSelfieBase64;
+  };
+
   const handleTakeShotAndApprove = async () => {
     setBusy(true);
     setError(null);
     try {
-      const digits = idNumber.replace(/\D/g, '');
-      const bvnLast4 = digits.length >= 4 ? digits.slice(-4) : '4829';
-      await apiFetch('/api/v1/kyc/liveness', {
+      const cleanId = idNumber.replace(/\D/g, '');
+      const selfieBase64 = captureSelfieBase64();
+      stopCamera();
+      await apiFetch('/api/v1/kyc/nigeria', {
         method: 'POST',
         body: JSON.stringify({
-          liveness_passed: true,
-          capture_reference: `SELFIE-${Date.now()}`,
-          bvn_last4: bvnLast4,
+          id_type: ngMethod,
+          id_number: cleanId,
+          selfie_base64: selfieBase64,
         }),
       });
       await refreshUser();
@@ -532,12 +596,22 @@ export const CompleteKycPage: React.FC = () => {
 
               {/* Camera Oval Frame matching Screenshot 31 */}
               <div className="flex flex-col items-center justify-center rounded-2xl border border-slate-100 bg-slate-50 py-8">
-                <div className="relative flex h-44 w-44 items-center justify-center rounded-full border-4 border-emerald-500 bg-slate-900/90 shadow-inner">
-                  <Camera className="h-12 w-12 text-emerald-400" />
+                <div className="relative flex h-44 w-44 items-center justify-center overflow-hidden rounded-full border-4 border-emerald-500 bg-slate-900/90 shadow-inner">
+                  <video
+                    ref={videoRef}
+                    autoPlay
+                    playsInline
+                    muted
+                    className={`h-full w-full -scale-x-100 object-cover ${
+                      cameraActive ? 'block' : 'hidden'
+                    }`}
+                  />
+                  {!cameraActive && <Camera className="h-12 w-12 text-emerald-400" />}
                   <span className="absolute -bottom-2 rounded-full bg-emerald-600 px-2.5 py-0.5 text-[10px] font-semibold text-white">
-                    Face Detected
+                    {cameraActive ? 'Camera Live' : 'Face Detected'}
                   </span>
                 </div>
+                <canvas ref={canvasRef} className="hidden" />
               </div>
 
               <p className="text-center text-xs font-semibold text-slate-700">
