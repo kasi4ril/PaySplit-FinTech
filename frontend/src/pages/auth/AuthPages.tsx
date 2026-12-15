@@ -351,10 +351,10 @@ export const LandingAuthPage: React.FC<{ initialModal?: AuthModalMode }> = ({
       </header>
 
       {/* Main Split Hero Section (1440 x 801 Figma Composition) */}
-      <main className="relative z-20 mx-auto grid w-full max-w-[1380px] flex-1 grid-cols-1 items-start gap-2 px-6 pt-8 pb-16 sm:px-14 lg:grid-cols-12 lg:pt-14 lg:pb-20">
+      <main className="relative z-20 mx-auto grid w-full max-w-[1380px] flex-1 grid-cols-1 items-start gap-2 px-5 pt-2 pb-10 sm:px-12 lg:grid-cols-12 lg:pt-4 lg:pb-10">
         {/* Left Column: Clean 4-Line Display Headline & Store Badges */}
-        <div className="z-30 lg:col-span-5">
-          <h1 className="text-[42px] leading-[1.07] font-normal tracking-[-0.025em] text-white sm:text-[54px] xl:text-[60px]">
+        <div className="z-30 lg:col-span-5 lg:pt-[96px]">
+          <h1 className="text-[40px] leading-[1.04] font-normal tracking-[-0.035em] text-white sm:text-[50px] lg:text-[58px] xl:text-[60px]">
             We automate
             <br />
             salary partitions
@@ -364,37 +364,37 @@ export const LandingAuthPage: React.FC<{ initialModal?: AuthModalMode }> = ({
             financial clarity.
           </h1>
 
-          <div className="mt-7 flex flex-wrap items-center gap-3">
+          <div className="mt-8 flex flex-wrap items-center gap-4">
             <button
               type="button"
               onClick={() => switchModal('REGISTER')}
-              className="flex items-center gap-3 rounded-xl border border-white/15 bg-[#15181C]/95 px-4 py-2.5 text-left transition hover:border-white/30 hover:bg-[#1D2228]"
+              className="flex items-center gap-3.5 rounded-2xl border border-white/15 bg-[#15181C]/95 px-5 py-3 text-left transition hover:border-white/30 hover:bg-[#1D2228]"
             >
               <AppleLogoIcon />
               <div className="leading-tight">
-                <p className="text-[9px] font-normal text-slate-300">Download on the</p>
-                <p className="text-[14px] font-semibold tracking-tight text-white">App Store</p>
+                <p className="text-[10px] font-normal text-slate-300">Download on the</p>
+                <p className="text-[16px] font-semibold tracking-tight text-white">App Store</p>
               </div>
             </button>
 
             <button
               type="button"
               onClick={() => switchModal('REGISTER')}
-              className="flex items-center gap-3 rounded-xl border border-white/15 bg-[#15181C]/95 px-4 py-2.5 text-left transition hover:border-white/30 hover:bg-[#1D2228]"
+              className="flex items-center gap-3.5 rounded-2xl border border-white/15 bg-[#15181C]/95 px-5 py-3 text-left transition hover:border-white/30 hover:bg-[#1D2228]"
             >
               <GooglePlayIcon />
               <div className="leading-tight">
-                <p className="text-[9px] font-normal text-slate-300">Download on</p>
-                <p className="text-[14px] font-semibold tracking-tight text-white">Google play</p>
+                <p className="text-[10px] font-normal text-slate-300">Download on</p>
+                <p className="text-[16px] font-semibold tracking-tight text-white">Google play</p>
               </div>
             </button>
           </div>
         </div>
 
         {/* Right Column: Pulled Close to Left Headline, Top Aligned with "salary partitions", Resting Flush on Table Edge */}
-        <div className="relative z-20 flex items-start justify-start lg:col-span-7 lg:mt-[64px] lg:-ml-12">
+        <div className="relative z-20 flex items-start justify-start lg:col-span-7 lg:mt-[78px] lg:-ml-24">
           <div
-            className="relative w-full max-w-[770px] select-none"
+            className="relative w-full max-w-[780px] origin-top-left select-none scale-[1.16] lg:translate-x-[44px]"
             style={{
               perspective: '1550px',
             }}
@@ -403,7 +403,7 @@ export const LandingAuthPage: React.FC<{ initialModal?: AuthModalMode }> = ({
             <div
               className="relative mx-auto w-[86%] origin-bottom-left rounded-t-[18px] border-t-[5px] border-r-[12px] border-b-[4px] border-l-[5px] border-t-[#1A1D22] border-r-[#2F353F] border-b-[#14171B] border-l-[#1A1D22] bg-[#0B0E12] shadow-[-22px_34px_90px_rgba(0,0,0,0.95)] ring-1 ring-white/20"
               style={{
-                transform: 'rotateY(-26deg) rotateX(6deg) rotateZ(-4.2deg)',
+                transform: 'rotateY(-15deg) rotateX(7deg) rotateZ(-3.2deg)',
               }}
             >
               {/* MacBook Camera Notch */}
@@ -599,7 +599,7 @@ export const LandingAuthPage: React.FC<{ initialModal?: AuthModalMode }> = ({
             <div
               className="relative z-30 -mt-5 -ml-[12%] h-5 w-[108%] origin-bottom-left rounded-l-xl rounded-r-lg border-t border-r-4 border-t-white/25 border-r-[#3A404A] bg-gradient-to-b from-[#494E56] via-[#2B2F35] to-[#14161A] shadow-[-12px_12px_24px_rgba(0,0,0,0.95)]"
               style={{
-                transform: 'rotateY(-22deg) rotateZ(-3.6deg)',
+                transform: 'rotateY(-13deg) rotateZ(-2.8deg)',
               }}
             >
               {/* Subtle Side Port & Rubber Foot Detail */}
@@ -615,7 +615,7 @@ export const LandingAuthPage: React.FC<{ initialModal?: AuthModalMode }> = ({
 
       {/* Architectural Studio Table Surface Flush Directly Under the Laptop Base */}
       <div
-        className="pointer-events-none absolute right-[-6%] bottom-[-24px] left-[-6%] z-10 h-40 origin-bottom-left -rotate-[3.6deg] border-t border-white/15 bg-gradient-to-b from-[#1B1F26] via-[#0E1115] to-[#050608] shadow-[0_-20px_50px_rgba(0,0,0,0.9)]"
+        className="pointer-events-none absolute right-[-6%] bottom-[-24px] left-[-6%] z-10 h-[292px] origin-bottom-left -rotate-[3.6deg] border-t border-white/15 bg-gradient-to-b from-[#1B1F26] via-[#0E1115] to-[#050608] shadow-[0_-20px_50px_rgba(0,0,0,0.9)]"
         aria-hidden="true"
       />
 
