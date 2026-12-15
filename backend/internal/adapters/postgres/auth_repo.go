@@ -185,12 +185,15 @@ func (r *AuthRepository) UpdateUserStatus(ctx context.Context, userID, status st
 	return u, nil
 }
 
-func (r *AuthRepository) UpdateProfileSetup(ctx context.Context, userID, countryCode, phoneE164 string) error {
+func (r *AuthRepository) UpdateProfileSetup(ctx context.Context, userID, countryCode, phoneE164 string, expectedSalaryDay *int16) error {
 	tag, err := r.pool.Exec(ctx, `
 		UPDATE users
-		SET country_code = $2, phone_e164 = $3, updated_at = NOW()
+		SET country_code = $2,
+		    phone_e164 = $3,
+		    expected_salary_day = COALESCE($4, expected_salary_day),
+		    updated_at = NOW()
 		WHERE id = $1
-	`, userID, countryCode, phoneE164)
+	`, userID, countryCode, phoneE164, expectedSalaryDay)
 	if err != nil {
 		return err
 	}

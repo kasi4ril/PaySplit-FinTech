@@ -57,7 +57,7 @@ func TestDestinationsAndSplitRules_ConstraintsAndKycGating(t *testing.T) {
 		Password: "Password123!", ConfirmPassword: "Password123!",
 	}, "127.0.0.1")
 	_ = authSvc.VerifyEmail(ctx, reg.RawVerifyTokenDev, "127.0.0.1")
-	_ = authSvc.CompleteProfileSetup(ctx, reg.UserID, "NG", "+2348022334455", "127.0.0.1")
+	_ = authSvc.CompleteProfileSetup(ctx, reg.UserID, "NG", "+2348022334455", nil, "127.0.0.1")
 	jwtToken, _, _ := authSvc.Login(ctx, "amina@example.com", "Password123!", "127.0.0.1")
 
 	// 2. Pre-KYC user creates a Savings Wallet

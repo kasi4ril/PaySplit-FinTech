@@ -56,8 +56,8 @@ func (s *stubPaymentProvider) VerifyTransferStatus(ctx context.Context, key stri
 	return ports.PayoutResult{ProviderRef: "trf_123", Status: ports.TransferSuccess}, nil
 }
 func (s *stubPaymentProvider) VerifyWebhookSignature(sig string, body []byte) bool { return true }
-func (s *stubPaymentProvider) Name() string                                       { return "STUB" }
-func (s *stubPaymentProvider) WebhookSignatureHeader() string                     { return "X-Stub-Signature" }
+func (s *stubPaymentProvider) Name() string                                        { return "STUB" }
+func (s *stubPaymentProvider) WebhookSignatureHeader() string                      { return "X-Stub-Signature" }
 func (s *stubPaymentProvider) ParsePayInWebhook(body []byte) (ports.IncomingPayInEvent, error) {
 	return ports.IncomingPayInEvent{}, nil
 }
@@ -106,7 +106,7 @@ func TestKycGatingAndVirtualAccountProvisioning(t *testing.T) {
 		Password: "Password123!", ConfirmPassword: "Password123!",
 	}, "127.0.0.1")
 	_ = authSvc.VerifyEmail(ctx, reg.RawVerifyTokenDev, "127.0.0.1")
-	_ = authSvc.CompleteProfileSetup(ctx, reg.UserID, "NG", "+2348011223344", "127.0.0.1")
+	_ = authSvc.CompleteProfileSetup(ctx, reg.UserID, "NG", "+2348011223344", nil, "127.0.0.1")
 	jwtToken, _, _ := authSvc.Login(ctx, "chidi@example.com", "Password123!", "127.0.0.1")
 
 	// 2. Unverified user must be blocked from restricted financial endpoints (FR-06)

@@ -69,7 +69,7 @@ func TestEndToEnd_LedgerSplitConcurrencyAndWalletReversal(t *testing.T) {
 		Password: "Password123!", ConfirmPassword: "Password123!",
 	}, "127.0.0.1")
 	_ = authSvc.VerifyEmail(ctx, custReg.RawVerifyTokenDev, "127.0.0.1")
-	_ = authSvc.CompleteProfileSetup(ctx, custReg.UserID, "NG", "+2348033445566", "127.0.0.1")
+	_ = authSvc.CompleteProfileSetup(ctx, custReg.UserID, "NG", "+2348033445566", nil, "127.0.0.1")
 	_, _, _ = kycSvc.SubmitNigeriaKyc(ctx, service.SubmitKycInput{
 		UserID: custReg.UserID, IDType: "BVN", IDNumber: "22211133344", SelfieBase64: "selfie",
 	}, "127.0.0.1")

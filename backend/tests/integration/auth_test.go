@@ -69,7 +69,7 @@ func TestAuthFlow_RegistrationVerificationAndRBAC(t *testing.T) {
 	}
 
 	// 3. Profile setup before email verification must be rejected (FR-01)
-	err = authSvc.CompleteProfileSetup(ctx, regOut.UserID, "NG", "+2348012345678", "127.0.0.1")
+	err = authSvc.CompleteProfileSetup(ctx, regOut.UserID, "NG", "+2348012345678", nil, "127.0.0.1")
 	if !errors.Is(err, service.ErrEmailNotVerified) {
 		t.Fatalf("expected ErrEmailNotVerified, got %v", err)
 	}
@@ -80,7 +80,7 @@ func TestAuthFlow_RegistrationVerificationAndRBAC(t *testing.T) {
 	}
 
 	// 5. Profile setup now succeeds
-	if err := authSvc.CompleteProfileSetup(ctx, regOut.UserID, "NG", "+2348012345678", "127.0.0.1"); err != nil {
+	if err := authSvc.CompleteProfileSetup(ctx, regOut.UserID, "NG", "+2348012345678", nil, "127.0.0.1"); err != nil {
 		t.Fatalf("profile setup after verification failed: %v", err)
 	}
 

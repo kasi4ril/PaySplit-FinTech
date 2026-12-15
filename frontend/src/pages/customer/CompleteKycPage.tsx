@@ -62,6 +62,7 @@ export const CompleteKycPage: React.FC = () => {
         body: JSON.stringify({
           country_code: country,
           phone_e164: `${dialCode}${cleanDigits}`,
+          expected_salary_day: expectedPayday,
         }),
       });
       await refreshUser();

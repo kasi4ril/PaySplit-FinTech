@@ -270,7 +270,7 @@ func (s *AuthService) Login(ctx context.Context, email, password, ip string) (st
 	return token, user, nil
 }
 
-func (s *AuthService) CompleteProfileSetup(ctx context.Context, userID, countryCode, phoneE164, ip string) error {
+func (s *AuthService) CompleteProfileSetup(ctx context.Context, userID, countryCode, phoneE164 string, expectedSalaryDay *int16, ip string) error {
 	user, err := s.repo.GetUserByID(ctx, userID)
 	if err != nil {
 		return err
@@ -288,14 +288,19 @@ func (s *AuthService) CompleteProfileSetup(ctx context.Context, userID, countryC
 	if len(phone) < 8 || !strings.HasPrefix(phone, "+") {
 		return fmt.Errorf("%w: phone number must be in E.164 format (e.g. +2348012345678)", ErrValidation)
 	}
+	if expectedSalaryDay != nil && (*expectedSalaryDay < 1 || *expectedSalaryDay > 31) {
+		return fmt.Errorf("%w: expected salary day must be between 1 and 31", ErrValidation)
+	}
 
-	if err := s.repo.UpdateProfileSetup(ctx, userID, cc, phone); err != nil {
+	if err := s.repo.UpdateProfileSetup(ctx, userID, cc, phone, expectedSalaryDay); err != nil {
 		return err
 	}
 
-	_ = s.repo.WriteAuditLog(ctx, &userID, user.Role, "PROFILE_SETUP_COMPLETED", "USER", userID, ip, map[string]any{
-		"country_code": cc,
-	})
+	meta := map[string]any{"country_code": cc}
+	if expectedSalaryDay != nil {
+		meta["expected_salary_day"] = *expectedSalaryDay
+	}
+	_ = s.repo.WriteAuditLog(ctx, &userID, user.Role, "PROFILE_SETUP_COMPLETED", "USER", userID, ip, meta)
 	return nil
 }
 

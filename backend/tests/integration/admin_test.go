@@ -139,7 +139,7 @@ func (s *adminSuite) createVerifiedCustomer(t *testing.T, email string) (string,
 	if err := s.authSvc.VerifyEmail(ctx, reg.RawVerifyTokenDev, "127.0.0.1"); err != nil {
 		t.Fatalf("verify email: %v", err)
 	}
-	if err := s.authSvc.CompleteProfileSetup(ctx, reg.UserID, "NG", "+2348011223344", "127.0.0.1"); err != nil {
+	if err := s.authSvc.CompleteProfileSetup(ctx, reg.UserID, "NG", "+2348011223344", nil, "127.0.0.1"); err != nil {
 		t.Fatalf("profile setup: %v", err)
 	}
 	token, _, err := s.authSvc.Login(ctx, email, "Password123!", "127.0.0.1")

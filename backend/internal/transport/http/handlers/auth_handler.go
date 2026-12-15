@@ -211,15 +211,16 @@ func (h *AuthHandler) Me(w http.ResponseWriter, r *http.Request) {
 func (h *AuthHandler) CompleteProfileSetup(w http.ResponseWriter, r *http.Request) {
 	userID, _ := r.Context().Value(middleware.CtxUserID).(string)
 	var req struct {
-		CountryCode string `json:"country_code"`
-		PhoneE164   string `json:"phone_e164"`
+		CountryCode       string `json:"country_code"`
+		PhoneE164         string `json:"phone_e164"`
+		ExpectedSalaryDay *int16 `json:"expected_salary_day"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		WriteError(w, http.StatusBadRequest, "INVALID_JSON", "malformed request body")
 		return
 	}
 
-	if err := h.authSvc.CompleteProfileSetup(r.Context(), userID, req.CountryCode, req.PhoneE164, clientIP(r)); err != nil {
+	if err := h.authSvc.CompleteProfileSetup(r.Context(), userID, req.CountryCode, req.PhoneE164, req.ExpectedSalaryDay, clientIP(r)); err != nil {
 		switch {
 		case errors.Is(err, service.ErrEmailNotVerified):
 			WriteError(w, http.StatusForbidden, "EMAIL_NOT_VERIFIED", err.Error())
