@@ -1,5 +1,21 @@
-
 # Environment secrets
 .env
+.env.*
+!.env.example
 backend/.env
 frontend/.env
+
+# Build output & local binaries
+backend/bin/
+bin/
+*.exe
+*.deb
+*.test
+frontend/dist/
+
+# Dependencies
+node_modules/
+
+# Logs & OS cruft
+*.log
+.DS_Store

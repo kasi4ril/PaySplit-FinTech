@@ -1,0 +1,22 @@
+# Local development database for PaySplit.
+# Matches the URLs used by backend/.env.example and the integration tests.
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: paysplit-db
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: paysplit
+    ports:
+      - "5435:5432"
+    volumes:
+      - paysplit_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d paysplit"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  paysplit_pgdata:
