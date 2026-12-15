@@ -32,6 +32,10 @@ func NewAdapter(cfg Config) *Adapter {
 	}
 }
 
+func (a *Adapter) Name() string { return "HEPAID" }
+
+func (a *Adapter) WebhookSignatureHeader() string { return "X-HePaid-Signature" }
+
 func sandboxAccountNumber(userID string) string {
 	sum := sha256.Sum256([]byte(userID))
 	var num uint64

@@ -23,6 +23,7 @@ type UserRecord struct {
 	Email             string
 	PasswordHash      string
 	Role              string
+	Status            string
 	FirstName         string
 	LastName          string
 	CountryCode       *string
@@ -55,9 +56,9 @@ func (r *AuthRepository) CreateUserWithToken(
 	err = tx.QueryRow(ctx, `
 		INSERT INTO users (email, password_hash, role, first_name, last_name)
 		VALUES ($1, $2, 'CUSTOMER', $3, $4)
-		RETURNING id, email, password_hash, role, first_name, last_name, email_verified_at, created_at
+		RETURNING id, email, password_hash, role, status, first_name, last_name, email_verified_at, created_at
 	`, email, passwordHash, firstName, lastName).Scan(
-		&u.ID, &u.Email, &u.PasswordHash, &u.Role, &u.FirstName, &u.LastName, &u.EmailVerifiedAt, &u.CreatedAt,
+		&u.ID, &u.Email, &u.PasswordHash, &u.Role, &u.Status, &u.FirstName, &u.LastName, &u.EmailVerifiedAt, &u.CreatedAt,
 	)
 	if err != nil {
 		var pgErr *pgconn.PgError
@@ -78,7 +79,7 @@ func (r *AuthRepository) CreateUserWithToken(
 	// Initialize default NOT_STARTED KYC record so status queries are always deterministic
 	_, err = tx.Exec(ctx, `
 		INSERT INTO kyc_records (user_id, region, provider, status)
-		VALUES ($1, 'NIGERIA', 'DOJAH', 'NOT_STARTED')
+		VALUES ($1, 'NIGERIA', 'BYTID', 'NOT_STARTED')
 	`, u.ID)
 	if err != nil {
 		return UserRecord{}, fmt.Errorf("init kyc record: %w", err)
@@ -127,11 +128,11 @@ func (r *AuthRepository) VerifyEmailByTokenHash(ctx context.Context, tokenHash s
 func (r *AuthRepository) GetUserByEmail(ctx context.Context, email string) (UserRecord, error) {
 	var u UserRecord
 	err := r.pool.QueryRow(ctx, `
-		SELECT id, email, password_hash, role, first_name, last_name, country_code, phone_e164, email_verified_at, expected_salary_day, created_at
+		SELECT id, email, password_hash, role, status, first_name, last_name, country_code, phone_e164, email_verified_at, expected_salary_day, created_at
 		FROM users
 		WHERE email = $1
 	`, email).Scan(
-		&u.ID, &u.Email, &u.PasswordHash, &u.Role, &u.FirstName, &u.LastName,
+		&u.ID, &u.Email, &u.PasswordHash, &u.Role, &u.Status, &u.FirstName, &u.LastName,
 		&u.CountryCode, &u.PhoneE164, &u.EmailVerifiedAt, &u.ExpectedSalaryDay, &u.CreatedAt,
 	)
 	if err != nil {
@@ -146,12 +147,34 @@ func (r *AuthRepository) GetUserByEmail(ctx context.Context, email string) (User
 func (r *AuthRepository) GetUserByID(ctx context.Context, userID string) (UserRecord, error) {
 	var u UserRecord
 	err := r.pool.QueryRow(ctx, `
-		SELECT id, email, password_hash, role, first_name, last_name, country_code, phone_e164, email_verified_at, expected_salary_day, created_at
+		SELECT id, email, password_hash, role, status, first_name, last_name, country_code, phone_e164, email_verified_at, expected_salary_day, created_at
 		FROM users
 		WHERE id = $1
 	`, userID).Scan(
-		&u.ID, &u.Email, &u.PasswordHash, &u.Role, &u.FirstName, &u.LastName,
+		&u.ID, &u.Email, &u.PasswordHash, &u.Role, &u.Status, &u.FirstName, &u.LastName,
 		&u.CountryCode, &u.PhoneE164, &u.EmailVerifiedAt, &u.ExpectedSalaryDay, &u.CreatedAt,
+	)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return UserRecord{}, ErrNotFound
+		}
+		return UserRecord{}, err
+	}
+	return u, nil
+}
+
+// UpdateUserStatus changes a customer's administrative standing. Administrator
+// accounts are intentionally not eligible for suspension.
+func (r *AuthRepository) UpdateUserStatus(ctx context.Context, userID, status string) (UserRecord, error) {
+	var u UserRecord
+	err := r.pool.QueryRow(ctx, `
+		UPDATE users
+		SET status = $2, updated_at = NOW()
+		WHERE id = $1 AND role = 'CUSTOMER'
+		RETURNING id, email, role, status, first_name, last_name, email_verified_at, expected_salary_day, created_at
+	`, userID, status).Scan(
+		&u.ID, &u.Email, &u.Role, &u.Status, &u.FirstName, &u.LastName,
+		&u.EmailVerifiedAt, &u.ExpectedSalaryDay, &u.CreatedAt,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {

@@ -28,7 +28,7 @@ func TestDestinationsAndSplitRules_ConstraintsAndKycGating(t *testing.T) {
 	t.Cleanup(pool.Close)
 
 	_, _ = pool.Exec(ctx, `DROP SCHEMA public CASCADE; CREATE SCHEMA public;`)
-	if err := postgres.RunMigrationFile(ctx, pool, "../../migrations/001_init.sql"); err != nil {
+	if err := postgres.RunMigrations(ctx, pool, "../../migrations"); err != nil {
 		t.Fatalf("migration failed: %v", err)
 	}
 
@@ -40,7 +40,7 @@ func TestDestinationsAndSplitRules_ConstraintsAndKycGating(t *testing.T) {
 	stubVer := &stubVerificationProvider{}
 
 	authSvc := service.NewAuthService(authRepo, nil, "super-secret-test-jwt-key-32-chars!!", "http://localhost:5173")
-	kycSvc := service.NewKycService(authRepo, kycRepo, stubVer, stubPay, nil)
+	kycSvc := service.NewKycService(authRepo, kycRepo, stubVer, stubPay, nil, "test-aes-256-encryption-key-32bytes!")
 	destSvc := service.NewDestinationService(destRepo, kycRepo, authRepo, stubPay, "test-aes-256-encryption-key-32bytes!")
 
 	router := httptransport.NewRouter(httptransport.RouterDeps{
@@ -109,7 +109,7 @@ func TestDestinationsAndSplitRules_ConstraintsAndKycGating(t *testing.T) {
 	}
 	var ruleResp map[string]any
 	_ = json.Unmarshal(rec.Body.Bytes(), &ruleResp)
-	ruleID := ruleResp["ID"].(string)
+	ruleID := ruleResp["id"].(string)
 
 	// 6. Creating a second rule for the SAME wallet returns 409 Conflict
 	req = httptest.NewRequest(http.MethodPost, "/api/v1/split-rules", bytes.NewBufferString(draftRuleBody))

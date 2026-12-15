@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
@@ -80,11 +80,17 @@ export const LandingAuthPage: React.FC<{ initialModal?: AuthModalMode }> = ({
   const [regEmail, setRegEmail] = useState('');
   const [regPassword, setRegPassword] = useState('');
 
-  // Verify email OTP + token fields
-  const [otpDigits, setOtpDigits] = useState(['1', '8', '4', '2', '6', '9']);
+  // Verify email OTP fields. Empty by default — the code arrives by email.
+  const [otpDigits, setOtpDigits] = useState(['', '', '', '', '', '']);
   const [devToken, setDevToken] = useState(
     () => sessionStorage.getItem('paysplit_dev_verify_token') || ''
   );
+  const [devOtp, setDevOtp] = useState(
+    () => sessionStorage.getItem('paysplit_dev_otp') || ''
+  );
+  const [verifyEmailAddress, setVerifyEmailAddress] = useState('');
+  const [resendIn, setResendIn] = useState(0);
+  const [resending, setResending] = useState(false);
   const otpRefs = useRef<(HTMLInputElement | null)[]>([]);
 
   const switchModal = (next: AuthModalMode) => {
@@ -105,6 +111,7 @@ export const LandingAuthPage: React.FC<{ initialModal?: AuthModalMode }> = ({
       if (res.user.role === 'ADMIN') {
         navigate('/admin/overview');
       } else if (!res.user.email_verified) {
+        setVerifyEmailAddress(res.user.email);
         setModal('VERIFY_EMAIL');
       } else {
         navigate('/dashboard');
@@ -125,6 +132,7 @@ export const LandingAuthPage: React.FC<{ initialModal?: AuthModalMode }> = ({
         access_token: string;
         user: any;
         dev_verification_token?: string;
+        dev_otp?: string;
       }>('/api/v1/auth/register', {
         method: 'POST',
         body: JSON.stringify({
@@ -139,9 +147,15 @@ export const LandingAuthPage: React.FC<{ initialModal?: AuthModalMode }> = ({
         sessionStorage.setItem('paysplit_dev_verify_token', res.dev_verification_token);
         setDevToken(res.dev_verification_token);
       }
+      if (res.dev_otp) {
+        sessionStorage.setItem('paysplit_dev_otp', res.dev_otp);
+        setDevOtp(res.dev_otp);
+      }
       if (res.access_token && res.user) {
         await loginWithToken(res.access_token, res.user);
       }
+      setVerifyEmailAddress(res.user?.email || regEmail.trim());
+      setResendIn(60);
       setModal('VERIFY_EMAIL');
     } catch (err: any) {
       setError(err?.message || 'Could not create account');
@@ -149,6 +163,37 @@ export const LandingAuthPage: React.FC<{ initialModal?: AuthModalMode }> = ({
       setBusy(false);
     }
   };
+
+  // Countdown that gates the "resend code" action.
+  useEffect(() => {
+    if (resendIn <= 0) return;
+    const timer = window.setInterval(() => setResendIn((s) => (s > 0 ? s - 1 : 0)), 1000);
+    return () => window.clearInterval(timer);
+  }, [resendIn]);
+
+  // Deep link: /verify-email?token=… verifies without requiring manual input.
+  useEffect(() => {
+    const urlToken = new URLSearchParams(window.location.search).get('token');
+    if (!urlToken || initialModal !== 'VERIFY_EMAIL') return;
+    let cancelled = false;
+    (async () => {
+      try {
+        await apiFetch('/api/v1/auth/verify-email', {
+          method: 'POST',
+          body: JSON.stringify({ token: urlToken }),
+        });
+        if (!cancelled) {
+          await refreshUser();
+          setModal('WELCOME');
+        }
+      } catch (err: any) {
+        if (!cancelled) setError(err?.message || 'This verification link is invalid or has expired.');
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [initialModal]);
 
   const handleOtpChange = (idx: number, val: string) => {
     const digit = val.replace(/\D/g, '').slice(-1);
@@ -160,22 +205,79 @@ export const LandingAuthPage: React.FC<{ initialModal?: AuthModalMode }> = ({
     }
   };
 
+  const handleOtpKeyDown = (idx: number, e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Backspace' && !otpDigits[idx] && idx > 0) {
+      otpRefs.current[idx - 1]?.focus();
+    }
+  };
+
+  const handleOtpPaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
+    const pasted = e.clipboardData.getData('text').replace(/\D/g, '').slice(0, 6);
+    if (pasted.length === 0) return;
+    e.preventDefault();
+    const next = ['', '', '', '', '', ''];
+    pasted.split('').forEach((d, i) => {
+      next[i] = d;
+    });
+    setOtpDigits(next);
+    otpRefs.current[Math.min(pasted.length, 5)]?.focus();
+  };
+
   const handleVerifyEmail = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
     setError(null);
     try {
-      const tokenToSubmit = devToken.trim() || otpDigits.join('');
+      const code = otpDigits.join('');
+      const hasPartialCode = code.length > 0 && code.length < 6;
+      if (hasPartialCode) {
+        setError('Enter all 6 digits from your email.');
+        return;
+      }
+      // A full six-digit code is the primary path; the dev token remains as a
+      // convenience when the server returns it in non-production.
+      const body =
+        code.length === 6
+          ? { email: verifyEmailAddress || displayEmail, code }
+          : { token: devToken.trim() };
+      if (code.length !== 6 && !devToken.trim()) {
+        setError('Enter the 6-digit code from your email.');
+        return;
+      }
       await apiFetch('/api/v1/auth/verify-email', {
         method: 'POST',
-        body: JSON.stringify({ token: tokenToSubmit }),
+        body: JSON.stringify(body),
       });
+      sessionStorage.removeItem('paysplit_dev_otp');
+      sessionStorage.removeItem('paysplit_dev_verify_token');
       await refreshUser();
       setModal('WELCOME');
     } catch (err: any) {
-      setError(err?.message || 'Verification failed. Check your verification token.');
+      setError(err?.message || 'Verification failed. Check the code and try again.');
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleResend = async () => {
+    if (resendIn > 0 || resending) return;
+    setResending(true);
+    setError(null);
+    try {
+      const res = await apiFetch<{ dev_otp?: string }>('/api/v1/auth/resend-verification', {
+        method: 'POST',
+        body: JSON.stringify({ email: verifyEmailAddress || displayEmail }),
+      });
+      if (res?.dev_otp) {
+        sessionStorage.setItem('paysplit_dev_otp', res.dev_otp);
+        setDevOtp(res.dev_otp);
+      }
+      setOtpDigits(['', '', '', '', '', '']);
+      setResendIn(60);
+    } catch (err: any) {
+      setError(err?.message || 'Could not resend the code yet.');
+    } finally {
+      setResending(false);
     }
   };
 
@@ -737,8 +839,17 @@ export const LandingAuthPage: React.FC<{ initialModal?: AuthModalMode }> = ({
             </div>
             <h2 className="mt-3 text-lg font-bold text-slate-900">Please check your email</h2>
             <p className="mt-1 text-xs text-slate-500">
-              We&apos;ve sent a code to <span className="font-medium text-slate-700">{displayEmail}</span>
+              We&apos;ve sent a 6-digit code to{' '}
+              <span className="font-medium text-slate-700">
+                {verifyEmailAddress || displayEmail}
+              </span>
             </p>
+
+            {devOtp && (
+              <div className="mt-4 rounded-xl bg-amber-50 px-3.5 py-2.5 text-left text-[11px] text-amber-800">
+                <span className="font-semibold">Development code:</span> {devOtp}
+              </div>
+            )}
 
             {error && (
               <div className="mt-4 rounded-xl bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700">
@@ -759,6 +870,9 @@ export const LandingAuthPage: React.FC<{ initialModal?: AuthModalMode }> = ({
                     maxLength={1}
                     value={digit}
                     onChange={(e) => handleOtpChange(idx, e.target.value)}
+                    onKeyDown={(e) => handleOtpKeyDown(idx, e)}
+                    onPaste={handleOtpPaste}
+                    autoComplete="one-time-code"
                     className="h-11 w-10 rounded-xl border border-slate-200 text-center text-sm font-bold text-slate-900 focus:border-[#1D8BF1] focus:outline-none"
                   />
                 ))}
@@ -782,10 +896,15 @@ export const LandingAuthPage: React.FC<{ initialModal?: AuthModalMode }> = ({
                 Didn&apos;t get a code?{' '}
                 <button
                   type="button"
-                  onClick={() => setOtpDigits(['1', '8', '4', '2', '6', '9'])}
-                  className="font-medium text-slate-600 underline"
+                  onClick={handleResend}
+                  disabled={resendIn > 0 || resending}
+                  className="font-medium text-slate-600 underline disabled:cursor-not-allowed disabled:text-slate-400 disabled:no-underline"
                 >
-                  Click to resend
+                  {resending
+                    ? 'Sending…'
+                    : resendIn > 0
+                      ? `Resend in ${resendIn}s`
+                      : 'Click to resend'}
                 </button>
               </p>
 

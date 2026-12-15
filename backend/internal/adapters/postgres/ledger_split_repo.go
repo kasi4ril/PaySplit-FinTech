@@ -54,14 +54,14 @@ type SplitExecutionRecord struct {
 }
 
 type LedgerTransactionView struct {
-	ID             string    `json:"id"`
-	Reference      string    `json:"reference"`
-	EntryType      string    `json:"entry_type"`
-	Description    string    `json:"description"`
-	AmountKobo     int64     `json:"amount_kobo"`
-	Direction      string    `json:"direction"`
-	AccountType    string    `json:"account_type"`
-	CreatedAt      time.Time `json:"created_at"`
+	ID          string    `json:"id"`
+	Reference   string    `json:"reference"`
+	EntryType   string    `json:"entry_type"`
+	Description string    `json:"description"`
+	AmountKobo  int64     `json:"amount_kobo"`
+	Direction   string    `json:"direction"`
+	AccountType string    `json:"account_type"`
+	CreatedAt   time.Time `json:"created_at"`
 }
 
 type LedgerSplitRepository struct {
@@ -97,6 +97,16 @@ func (r *LedgerSplitRepository) RecordWebhookEvent(ctx context.Context, provider
 		return err
 	}
 	return nil
+}
+
+// DeleteWebhookEvent removes a recorded event so a failed processing attempt
+// can be retried by the provider. It is the compensating action when handling
+// fails after the dedupe row was written.
+func (r *LedgerSplitRepository) DeleteWebhookEvent(ctx context.Context, provider, eventID string) error {
+	_, err := r.pool.Exec(ctx, `
+		DELETE FROM webhook_events WHERE provider = $1 AND provider_event_id = $2
+	`, provider, eventID)
+	return err
 }
 
 // PostBalancedJournalTx writes a validated zero-sum journal entry inside an existing SQL transaction.
@@ -135,6 +145,17 @@ func (r *LedgerSplitRepository) CreditSalaryPayIn(
 	amountKobo int64,
 	sourceLabel string,
 ) (string, error) {
+	// Replays (provider webhook retries) must return the original journal rather
+	// than fail, so callers can continue to the split/cycle step safely.
+	var existing string
+	err := r.pool.QueryRow(ctx, `SELECT id FROM journal_entries WHERE idempotency_key = $1`, idempotencyKey).Scan(&existing)
+	if err == nil {
+		return existing, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return "", err
+	}
+
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return "", err
@@ -159,6 +180,14 @@ func (r *LedgerSplitRepository) CreditSalaryPayIn(
 		"source":          sourceLabel,
 	})
 	if err != nil {
+		// Lost a race with a concurrent replay: roll back and return the winner.
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+			_ = tx.Rollback(ctx)
+			if lookupErr := r.pool.QueryRow(ctx, `SELECT id FROM journal_entries WHERE idempotency_key = $1`, idempotencyKey).Scan(&existing); lookupErr == nil {
+				return existing, nil
+			}
+		}
 		return "", err
 	}
 

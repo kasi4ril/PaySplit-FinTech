@@ -32,9 +32,15 @@ export const CompleteKycPage: React.FC = () => {
   const [intlMethod, setIntlMethod] = useState<'PASSPORT' | 'DRIVERS_LICENSE'>('PASSPORT');
   const [idNumber, setIdNumber] = useState('');
   const [uploadedFileName, setUploadedFileName] = useState<string | null>(null);
-  const [otpStage, setOtpStage] = useState(false);
-  const [otpDigits, setOtpDigits] = useState(['1', '8', '4', '2', '6', '9']);
-  const otpRefs = useRef<(HTMLInputElement | null)[]>([]);
+
+  // Hosted liveness step (Bytid). When a session passes we send its id with the
+  // identity submission instead of a raw selfie, which is what lets the vendor
+  // attest that a live person was present.
+  const [livenessSessionId, setLivenessSessionId] = useState<string | null>(null);
+  const [livenessUrl, setLivenessUrl] = useState<string | null>(null);
+  const [livenessStatus, setLivenessStatus] = useState<
+    'idle' | 'creating' | 'pending' | 'passed' | 'failed' | 'expired' | 'unavailable'
+  >('idle');
 
   // Step 3: Biometric Liveness & Identity Approved Modal (Screenshots 30 & 31)
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -67,29 +73,66 @@ export const CompleteKycPage: React.FC = () => {
     }
   };
 
-  const handleOtpChange = (idx: number, val: string) => {
-    const digit = val.replace(/\D/g, '').slice(-1);
-    const next = [...otpDigits];
-    next[idx] = digit;
-    setOtpDigits(next);
-    if (digit && idx < 5) {
-      otpRefs.current[idx + 1]?.focus();
-    }
-  };
+  // Poll the hosted liveness session until the vendor reaches a terminal state.
+  useEffect(() => {
+    if (!livenessSessionId || livenessStatus !== 'pending') return;
+    const timer = window.setInterval(async () => {
+      try {
+        const res = await apiFetch<{ session_id: string; status: string }>(
+          `/api/v1/kyc/liveness-session/${livenessSessionId}`
+        );
+        if (res.status === 'passed' || res.status === 'failed' || res.status === 'expired') {
+          setLivenessStatus(res.status);
+          if (res.status === 'passed') setError(null);
+        }
+      } catch {
+        // Transient poll failure: keep trying while the session is open.
+      }
+    }, 3000);
+    return () => window.clearInterval(timer);
+  }, [livenessSessionId, livenessStatus]);
 
-  const handleStep2Submit = (e: React.FormEvent) => {
+  const handleStep2Submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    if (region === 'NIGERIA' && !otpStage) {
-      if (idNumber.replace(/\D/g, '').length < 11) {
-        setError(`Please enter a valid 11-digit ${ngMethod}`);
-        return;
-      }
-      setOtpStage(true);
+
+    if (region !== 'NIGERIA') {
+      setError(
+        'International identity verification is not enabled in this build. Choose Nigeria Identity.'
+      );
       return;
     }
-    setOtpStage(false);
-    setStep(3);
+    if (idNumber.replace(/\D/g, '').length !== 11) {
+      setError(`Please enter a valid 11-digit ${ngMethod}`);
+      return;
+    }
+
+    setBusy(true);
+    setLivenessStatus('creating');
+    try {
+      const res = await apiFetch<{ session_id: string; status: string; url: string }>(
+        '/api/v1/kyc/liveness-session',
+        { method: 'POST' }
+      );
+      setLivenessSessionId(res.session_id);
+      setLivenessUrl(res.url);
+      setLivenessStatus(res.status === 'passed' ? 'passed' : 'pending');
+      if (res.url) {
+        window.open(res.url, '_blank', 'noopener,noreferrer');
+      }
+      setStep(3);
+    } catch (err: any) {
+      // Liveness materially raises confidence, but a provider hiccup should not
+      // trap the user. Fall back to the in-app selfie capture.
+      setLivenessStatus('unavailable');
+      setError(
+        err?.message ||
+          'Could not start the liveness check. You can continue with a selfie capture.'
+      );
+      setStep(3);
+    } finally {
+      setBusy(false);
+    }
   };
 
   const stopCamera = () => {
@@ -159,15 +202,21 @@ export const CompleteKycPage: React.FC = () => {
     setError(null);
     try {
       const cleanId = idNumber.replace(/\D/g, '');
-      const selfieBase64 = captureSelfieBase64();
+      // Prefer the vendor-attested liveness session; only send a raw selfie
+      // when no session was completed.
+      const payload: Record<string, string> = {
+        id_type: ngMethod,
+        id_number: cleanId,
+      };
+      if (livenessSessionId && livenessStatus === 'passed') {
+        payload.liveness_session_id = livenessSessionId;
+      } else {
+        payload.selfie_base64 = captureSelfieBase64();
+      }
       stopCamera();
       await apiFetch('/api/v1/kyc/nigeria', {
         method: 'POST',
-        body: JSON.stringify({
-          id_type: ngMethod,
-          id_number: cleanId,
-          selfie_base64: selfieBase64,
-        }),
+        body: JSON.stringify(payload),
       });
       await refreshUser();
       setShowApprovedModal(true);
@@ -178,7 +227,6 @@ export const CompleteKycPage: React.FC = () => {
     }
   };
 
-  const maskedPhone = `********${phoneLocal.replace(/\D/g, '').slice(-2) || '78'}`;
 
   return (
     <CustomerLayout>
@@ -251,9 +299,7 @@ export const CompleteKycPage: React.FC = () => {
             <button
               type="button"
               onClick={() => {
-                if (otpStage) {
-                  setOtpStage(false);
-                } else if (step > 1) {
+                if (step > 1) {
                   setStep((step - 1) as KycStep);
                 } else {
                   navigate('/dashboard');
@@ -357,7 +403,7 @@ export const CompleteKycPage: React.FC = () => {
           )}
 
           {/* STEP 2A: Select Verification Region (Screenshots 28 & 32) */}
-          {step === 2 && !otpStage && (
+          {step === 2 && (
             <form onSubmit={handleStep2Submit} className="mx-auto w-full max-w-lg space-y-5">
               <div>
                 <h2 className="text-lg font-bold text-slate-900">Select Verification Region</h2>
@@ -535,53 +581,6 @@ export const CompleteKycPage: React.FC = () => {
             </form>
           )}
 
-          {/* STEP 2B: Verify BVN 6-Digit OTP (Screenshot 29) */}
-          {step === 2 && otpStage && (
-            <form onSubmit={handleStep2Submit} className="mx-auto w-full max-w-md space-y-6 text-center">
-              <div className="text-left">
-                <h2 className="text-lg font-bold text-slate-900">Verify {ngMethod}</h2>
-                <p className="mt-1 text-xs text-slate-500">
-                  We&apos;ve sent a code to {maskedPhone}
-                </p>
-              </div>
-
-              <div className="flex justify-center gap-2.5">
-                {otpDigits.map((digit, idx) => (
-                  <input
-                    key={idx}
-                    ref={(el) => {
-                      otpRefs.current[idx] = el;
-                    }}
-                    type="text"
-                    inputMode="numeric"
-                    maxLength={1}
-                    value={digit}
-                    onChange={(e) => handleOtpChange(idx, e.target.value)}
-                    className="h-12 w-11 rounded-xl border border-slate-200 text-center text-base font-bold text-slate-900 focus:border-[#1D8BF1] focus:outline-none"
-                  />
-                ))}
-              </div>
-
-              <p className="text-[11px] text-slate-400">
-                Didn&apos;t get a code?{' '}
-                <button
-                  type="button"
-                  onClick={() => setOtpDigits(['1', '8', '4', '2', '6', '9'])}
-                  className="font-medium text-slate-600 underline"
-                >
-                  Click to resend
-                </button>
-              </p>
-
-              <button
-                type="submit"
-                className="w-full rounded-xl bg-[#1D8BF1] py-3 text-xs font-semibold text-white shadow-xs hover:bg-[#1674CC]"
-              >
-                Verify {ngMethod} phone number
-              </button>
-            </form>
-          )}
-
           {/* STEP 3: Biometric Liveness Verification (Screenshot 31) */}
           {step === 3 && (
             <div className="mx-auto w-full max-w-lg space-y-5">
@@ -593,6 +592,47 @@ export const CompleteKycPage: React.FC = () => {
                   Ensure you are in good lighting. Look directly into the camera frame.
                 </p>
               </div>
+
+              {/* Hosted liveness status. A passed session is what lets the
+                  provider attest that a live person was present. */}
+              {livenessStatus !== 'idle' && (
+                <div
+                  className={`rounded-xl border px-4 py-3 text-xs ${
+                    livenessStatus === 'passed'
+                      ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                      : livenessStatus === 'failed' || livenessStatus === 'expired'
+                        ? 'border-rose-200 bg-rose-50 text-rose-700'
+                        : 'border-sky-200 bg-sky-50 text-sky-800'
+                  }`}
+                >
+                  <p className="font-semibold">
+                    {livenessStatus === 'passed' && 'Liveness confirmed'}
+                    {livenessStatus === 'failed' && 'Liveness check failed'}
+                    {livenessStatus === 'expired' && 'Liveness check expired'}
+                    {livenessStatus === 'pending' && 'Waiting for liveness check…'}
+                    {livenessStatus === 'creating' && 'Starting liveness check…'}
+                    {livenessStatus === 'unavailable' &&
+                      'Liveness service unavailable — a selfie will be used instead'}
+                  </p>
+                  {livenessStatus === 'passed' && (
+                    <p className="mt-1">You can complete the verification below.</p>
+                  )}
+                  {(livenessStatus === 'failed' || livenessStatus === 'expired') && (
+                    <p className="mt-1">
+                      You can capture a selfie below, but the check will need manual review.
+                    </p>
+                  )}
+                  {livenessStatus === 'pending' && livenessUrl && (
+                    <button
+                      type="button"
+                      onClick={() => window.open(livenessUrl, '_blank', 'noopener,noreferrer')}
+                      className="mt-2 font-semibold underline"
+                    >
+                      Reopen the liveness check
+                    </button>
+                  )}
+                </div>
+              )}
 
               {/* Camera Oval Frame matching Screenshot 31 */}
               <div className="flex flex-col items-center justify-center rounded-2xl border border-slate-100 bg-slate-50 py-8">

@@ -38,13 +38,21 @@ func NewRouter(deps RouterDeps) http.Handler {
 
 	r.Route("/api/v1", func(api chi.Router) {
 		if deps.SplitHandler != nil {
-			api.Post("/webhooks/hepaid", deps.SplitHandler.HandleHePaidWebhook)
+			// One handler serves every payment provider; the configured adapter
+			// decides which signature header and payload shape apply.
+			api.Post("/webhooks/monnify", deps.SplitHandler.HandlePaymentWebhook)
+			api.Post("/webhooks/payments", deps.SplitHandler.HandlePaymentWebhook)
+			api.Post("/webhooks/hepaid", deps.SplitHandler.HandlePaymentWebhook)
+		}
+		if deps.KycHandler != nil {
+			api.Post("/webhooks/bytid", deps.KycHandler.HandleVerificationWebhook)
 		}
 
 		api.Group(func(pub chi.Router) {
 			pub.Use(middleware.RateLimit(20, time.Minute))
 			pub.Post("/auth/register", deps.AuthHandler.Register)
 			pub.Post("/auth/verify-email", deps.AuthHandler.VerifyEmail)
+			pub.Post("/auth/resend-verification", deps.AuthHandler.ResendVerification)
 			pub.Post("/auth/login", deps.AuthHandler.Login)
 		})
 
@@ -56,6 +64,8 @@ func NewRouter(deps RouterDeps) http.Handler {
 			if deps.KycHandler != nil {
 				authed.Get("/kyc/status", deps.KycHandler.GetStatus)
 				authed.Post("/kyc/nigeria", deps.KycHandler.SubmitNigeriaKyc)
+				authed.Post("/kyc/liveness-session", deps.KycHandler.CreateLivenessSession)
+				authed.Get("/kyc/liveness-session/{sessionID}", deps.KycHandler.GetLivenessSession)
 				authed.Get("/salary-account", deps.KycHandler.GetSalaryAccount)
 			}
 
@@ -95,6 +105,8 @@ func NewRouter(deps RouterDeps) http.Handler {
 				if deps.AdminHandler != nil {
 					admin.Get("/overview", deps.AdminHandler.GetOverview)
 					admin.Get("/users", deps.AdminHandler.ListUsers)
+					admin.Get("/users/{userID}", deps.AdminHandler.GetUserDetail)
+					admin.Patch("/users/{userID}/status", deps.AdminHandler.UpdateUserStatus)
 					admin.Post("/pay-ins", deps.AdminHandler.SimulateSalaryPayIn)
 				}
 			})

@@ -127,13 +127,13 @@ func (h *SplitHandler) GetDashboardSummary(w http.ResponseWriter, r *http.Reques
 	}
 
 	WriteJSON(w, http.StatusOK, map[string]any{
-		"virtual_account":          vaResp,
-		"salary_balance_kobo":      salaryBalance,
+		"virtual_account":           vaResp,
+		"salary_balance_kobo":       salaryBalance,
 		"total_wallet_balance_kobo": totalWalletBal,
-		"total_allocated_kobo":     totalAllocated,
-		"wallets":                  wallets,
-		"recent_executions":        execs,
-		"recent_transactions":      txs,
+		"total_allocated_kobo":      totalAllocated,
+		"wallets":                   wallets,
+		"recent_executions":         execs,
+		"recent_transactions":       txs,
 	})
 }
 
@@ -163,28 +163,42 @@ func (h *SplitHandler) ListTransactions(w http.ResponseWriter, r *http.Request) 
 	WriteJSON(w, http.StatusOK, map[string]any{"transactions": txs})
 }
 
-// HandleHePaidWebhook receives incoming salary pay-in notifications idempotently.
-func (h *SplitHandler) HandleHePaidWebhook(w http.ResponseWriter, r *http.Request) {
-	rawBody, err := io.ReadAll(r.Body)
+// HandlePaymentWebhook receives incoming salary pay-in notifications and runs
+// the user's split rules. Idempotent: the provider event is recorded before
+// processing, and a failed processing attempt removes that row so a provider
+// retry can try again.
+func (h *SplitHandler) HandlePaymentWebhook(w http.ResponseWriter, r *http.Request) {
+	rawBody, err := io.ReadAll(io.LimitReader(r.Body, 2<<20))
 	if err != nil {
 		WriteError(w, http.StatusBadRequest, "INVALID_BODY", "failed to read webhook body")
 		return
 	}
 
-	sig := r.Header.Get("X-HePaid-Signature")
+	sig := r.Header.Get(h.payments.WebhookSignatureHeader())
 	if !h.payments.VerifyWebhookSignature(sig, rawBody) {
 		WriteError(w, http.StatusUnauthorized, "INVALID_SIGNATURE", "webhook signature mismatch")
 		return
 	}
 
 	evt, err := h.payments.ParsePayInWebhook(rawBody)
+	if errors.Is(err, ports.ErrIgnoredWebhook) {
+		// Not a collection event (or not paid yet): acknowledge so the provider
+		// stops retrying, but do not touch the ledger.
+		WriteJSON(w, http.StatusOK, map[string]string{"status": "ignored"})
+		return
+	}
 	if err != nil {
 		WriteError(w, http.StatusBadRequest, "INVALID_PAYLOAD", "malformed webhook event")
 		return
 	}
+	if evt.ProviderEventID == "" {
+		WriteError(w, http.StatusBadRequest, "INVALID_PAYLOAD", "webhook event is missing a reference")
+		return
+	}
 
-	// Deduplicate webhook event before touching ledger
-	if err := h.ledgerRepo.RecordWebhookEvent(r.Context(), "HEPAID", evt.ProviderEventID, "virtual_account.credit", rawBody); err != nil {
+	provider := h.payments.Name()
+	// Deduplicate the event before touching the ledger.
+	if err := h.ledgerRepo.RecordWebhookEvent(r.Context(), provider, evt.ProviderEventID, "virtual_account.credit", rawBody); err != nil {
 		if errors.Is(err, postgres.ErrDuplicateWebhook) {
 			WriteJSON(w, http.StatusOK, map[string]string{"status": "already_processed"})
 			return
@@ -193,5 +207,48 @@ func (h *SplitHandler) HandleHePaidWebhook(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	WriteJSON(w, http.StatusOK, map[string]string{"status": "accepted"})
+	// Attribute the credit to the user who owns the collection account.
+	va, err := h.kycRepo.GetVirtualAccountByProviderRef(r.Context(), evt.ProviderAccountRef)
+	if err != nil {
+		if errors.Is(err, postgres.ErrNotFound) {
+			// A transfer to an account we do not manage. Acknowledge and keep
+			// the event for reconciliation.
+			WriteJSON(w, http.StatusOK, map[string]string{"status": "ignored", "reason": "unknown account"})
+			return
+		}
+		_ = h.ledgerRepo.DeleteWebhookEvent(r.Context(), provider, evt.ProviderEventID)
+		WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to resolve collection account")
+		return
+	}
+
+	execRec, err := h.orchestrator.ProcessConfirmedSalaryPayIn(
+		r.Context(), va.UserID, evt.ProviderEventID, evt.ProviderTxRef, evt.AmountKobo, "PROVIDER_WEBHOOK", nil,
+	)
+	if err != nil {
+		// The salary was credited but this month's cycle already ran. Keep the
+		// event and acknowledge: retrying would never change that.
+		if errors.Is(err, service.ErrPayCycleAlreadyProcessed) {
+			WriteJSON(w, http.StatusOK, map[string]string{
+				"status": "already_processed",
+				"reason": "this pay cycle has already been split; funds remain in the salary account",
+			})
+			return
+		}
+		// The account exists but cannot accept a split (e.g. KYC no longer
+		// approved). Retrying will not help, so record and acknowledge.
+		if errors.Is(err, service.ErrKycRequired) || errors.Is(err, service.ErrValidation) {
+			WriteJSON(w, http.StatusOK, map[string]string{"status": "accepted", "processed": "false", "reason": err.Error()})
+			return
+		}
+		// Transient failure: remove the dedupe row so the provider retry is
+		// actually reprocessed.
+		_ = h.ledgerRepo.DeleteWebhookEvent(r.Context(), provider, evt.ProviderEventID)
+		WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to process salary pay-in")
+		return
+	}
+
+	WriteJSON(w, http.StatusOK, map[string]any{
+		"status":       "accepted",
+		"execution_id": execRec.ID,
+	})
 }

@@ -2,11 +2,13 @@ package service
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"math/big"
 	"net/mail"
 	"strings"
 	"time"
@@ -20,7 +22,15 @@ import (
 var (
 	ErrValidation         = errors.New("validation failed")
 	ErrInvalidCredentials = errors.New("invalid email or password")
+	ErrAccountSuspended   = errors.New("this account has been suspended")
 	ErrEmailNotVerified   = errors.New("email verification required before performing this action")
+	ErrMailerUnavailable  = errors.New("email delivery is not configured on this server")
+)
+
+const (
+	otpTTL            = 10 * time.Minute
+	otpResendCooldown = 60 * time.Second
+	otpLength         = 6
 )
 
 type AuthClaims struct {
@@ -56,7 +66,9 @@ type RegisterInput struct {
 type RegisterOutput struct {
 	UserID            string
 	Email             string
+	AccessToken       string
 	RawVerifyTokenDev string // Returned only in non-production environments for automated tests
+	RawOTPDev         string // Returned only in non-production environments for automated tests
 }
 
 func (s *AuthService) Register(ctx context.Context, in RegisterInput, ip string) (RegisterOutput, error) {
@@ -98,21 +110,117 @@ func (s *AuthService) Register(ctx context.Context, in RegisterInput, ip string)
 		"email": user.Email,
 	})
 
-	if s.mailer != nil {
-		verifyLink := fmt.Sprintf("%s/verify-email?token=%s", s.frontendURL, rawToken)
-		_ = s.mailer.Send(ctx, ports.EmailMessage{
-			ToEmail: user.Email,
-			ToName:  user.FirstName,
-			Subject: "Verify your PaySplit account",
-			HTML:    fmt.Sprintf("<p>Hi %s,</p><p>Click <a href=\"%s\">here</a> to verify your PaySplit email address.</p>", user.FirstName, verifyLink),
-		})
+	otpCode, err := s.issueOTP(ctx, user, postgres.OTPPurposeEmailVerification)
+	if err != nil {
+		return RegisterOutput{}, err
+	}
+	s.sendVerificationEmail(ctx, user, otpCode, rawToken)
+
+	accessToken, err := s.IssueJWT(user.ID, user.Role)
+	if err != nil {
+		return RegisterOutput{}, err
 	}
 
 	return RegisterOutput{
 		UserID:            user.ID,
 		Email:             user.Email,
+		AccessToken:       accessToken,
 		RawVerifyTokenDev: rawToken,
+		RawOTPDev:         otpCode,
 	}, nil
+}
+
+// issueOTP generates a fresh code, stores only its HMAC, and returns the raw
+// value for delivery. The code never touches the database in plaintext.
+func (s *AuthService) issueOTP(ctx context.Context, user postgres.UserRecord, purpose string) (string, error) {
+	code, err := generateOTP()
+	if err != nil {
+		return "", err
+	}
+	if err := s.repo.CreateEmailOTP(ctx, user.ID, s.hashOTP(code), purpose, time.Now().Add(otpTTL)); err != nil {
+		return "", fmt.Errorf("store otp: %w", err)
+	}
+	return code, nil
+}
+
+func (s *AuthService) sendVerificationEmail(ctx context.Context, user postgres.UserRecord, code, rawToken string) {
+	if s.mailer == nil {
+		return
+	}
+	verifyLink := fmt.Sprintf("%s/verify-email?token=%s", s.frontendURL, rawToken)
+	_ = s.mailer.Send(ctx, VerificationEmail(user.FirstName, user.Email, code, verifyLink))
+}
+
+// VerifyEmailWithOTP validates a six-digit code submitted for an address.
+func (s *AuthService) VerifyEmailWithOTP(ctx context.Context, email, code, ip string) error {
+	cleanEmail := strings.ToLower(strings.TrimSpace(email))
+	cleanCode := strings.TrimSpace(code)
+	if cleanEmail == "" || cleanCode == "" {
+		return fmt.Errorf("%w: email and code are required", ErrValidation)
+	}
+
+	user, err := s.repo.GetUserByEmail(ctx, cleanEmail)
+	if err != nil {
+		if errors.Is(err, postgres.ErrNotFound) {
+			// Do not disclose which emails exist.
+			return postgres.ErrInvalidOTP
+		}
+		return err
+	}
+
+	if err := s.repo.ConsumeEmailOTP(ctx, user.ID, s.hashOTP(cleanCode), postgres.OTPPurposeEmailVerification); err != nil {
+		_ = s.repo.WriteAuditLog(ctx, &user.ID, user.Role, "EMAIL_OTP_FAILED", "USER", user.ID, ip, nil)
+		return err
+	}
+
+	_ = s.repo.WriteAuditLog(ctx, &user.ID, user.Role, "EMAIL_VERIFIED", "USER", user.ID, ip, nil)
+	return nil
+}
+
+// ResendEmailOTP issues a new code subject to a cooldown, replacing any prior
+// one. It returns the raw code so callers may surface it in non-production.
+func (s *AuthService) ResendEmailOTP(ctx context.Context, email, ip string) (string, error) {
+	cleanEmail := strings.ToLower(strings.TrimSpace(email))
+	if cleanEmail == "" {
+		return "", fmt.Errorf("%w: email is required", ErrValidation)
+	}
+
+	user, err := s.repo.GetUserByEmail(ctx, cleanEmail)
+	if err != nil {
+		if errors.Is(err, postgres.ErrNotFound) {
+			// Respond identically for unknown addresses to avoid enumeration.
+			return "", nil
+		}
+		return "", err
+	}
+	if user.EmailVerifiedAt != nil {
+		return "", nil
+	}
+
+	lastSent, err := s.repo.LastOTPRequestedAt(ctx, user.ID, postgres.OTPPurposeEmailVerification)
+	if err != nil {
+		return "", err
+	}
+	if !lastSent.IsZero() && time.Since(lastSent) < otpResendCooldown {
+		return "", postgres.ErrOTPRateLimited
+	}
+
+	code, err := s.issueOTP(ctx, user, postgres.OTPPurposeEmailVerification)
+	if err != nil {
+		return "", err
+	}
+	// The link token is regenerated too so both channels stay in sync.
+	rawToken, tokenHash, err := generateVerificationToken()
+	if err != nil {
+		return "", err
+	}
+	if err := s.repo.ReplaceVerificationToken(ctx, user.ID, tokenHash, time.Now().Add(24*time.Hour)); err != nil {
+		return "", err
+	}
+	s.sendVerificationEmail(ctx, user, code, rawToken)
+
+	_ = s.repo.WriteAuditLog(ctx, &user.ID, user.Role, "EMAIL_OTP_RESENT", "USER", user.ID, ip, nil)
+	return code, nil
 }
 
 func (s *AuthService) VerifyEmail(ctx context.Context, rawToken, ip string) error {
@@ -144,6 +252,13 @@ func (s *AuthService) Login(ctx context.Context, email, password, ip string) (st
 	if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(password)); err != nil {
 		_ = s.repo.WriteAuditLog(ctx, &user.ID, user.Role, "LOGIN_FAILED", "USER", user.ID, ip, nil)
 		return "", postgres.UserRecord{}, ErrInvalidCredentials
+	}
+
+	// Suspension is enforced after the password check so account standing is
+	// never disclosed to someone who does not know the password.
+	if user.Status == "SUSPENDED" {
+		_ = s.repo.WriteAuditLog(ctx, &user.ID, user.Role, "LOGIN_BLOCKED_SUSPENDED", "USER", user.ID, ip, nil)
+		return "", postgres.UserRecord{}, ErrAccountSuspended
 	}
 
 	token, err := s.IssueJWT(user.ID, user.Role)
@@ -224,4 +339,27 @@ func generateVerificationToken() (raw string, hash string, err error) {
 	sum := sha256.Sum256([]byte(raw))
 	hash = hex.EncodeToString(sum[:])
 	return raw, hash, nil
+}
+
+// generateOTP produces a uniformly random zero-padded numeric code. Six digits
+// give a 1-in-a-million guess per attempt, and the per-code attempt budget caps
+// the total number of guesses against any single issued code.
+func generateOTP() (string, error) {
+	max := big.NewInt(1)
+	for i := 0; i < otpLength; i++ {
+		max.Mul(max, big.NewInt(10))
+	}
+	n, err := rand.Int(rand.Reader, max)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%0*d", otpLength, n.Int64()), nil
+}
+
+// hashOTP keys the code with the server secret so a database leak alone cannot
+// be brute-forced offline in a million hashes. The raw code is never stored.
+func (s *AuthService) hashOTP(code string) string {
+	mac := hmac.New(sha256.New, s.jwtSecret)
+	mac.Write([]byte(strings.TrimSpace(code)))
+	return hex.EncodeToString(mac.Sum(nil))
 }

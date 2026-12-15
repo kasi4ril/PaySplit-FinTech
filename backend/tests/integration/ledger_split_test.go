@@ -29,7 +29,7 @@ func TestEndToEnd_LedgerSplitConcurrencyAndWalletReversal(t *testing.T) {
 	t.Cleanup(pool.Close)
 
 	_, _ = pool.Exec(ctx, `DROP SCHEMA public CASCADE; CREATE SCHEMA public;`)
-	if err := postgres.RunMigrationFile(ctx, pool, "../../migrations/001_init.sql"); err != nil {
+	if err := postgres.RunMigrations(ctx, pool, "../../migrations"); err != nil {
 		t.Fatalf("migration failed: %v", err)
 	}
 
@@ -42,7 +42,7 @@ func TestEndToEnd_LedgerSplitConcurrencyAndWalletReversal(t *testing.T) {
 	stubVer := &stubVerificationProvider{}
 
 	authSvc := service.NewAuthService(authRepo, nil, "super-secret-test-jwt-key-32-chars!!", "http://localhost:5173")
-	kycSvc := service.NewKycService(authRepo, kycRepo, stubVer, stubPay, nil)
+	kycSvc := service.NewKycService(authRepo, kycRepo, stubVer, stubPay, nil, "test-aes-256-encryption-key-32bytes!")
 	destSvc := service.NewDestinationService(destRepo, kycRepo, authRepo, stubPay, "test-aes-256-encryption-key-32bytes!")
 	orchestrator := service.NewSplitOrchestrator(ledgerRepo, kycRepo, destRepo, destSvc, authRepo, stubPay, nil)
 

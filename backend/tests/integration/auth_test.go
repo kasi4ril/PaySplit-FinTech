@@ -17,7 +17,7 @@ func setupTestDB(t *testing.T) *postgres.AuthRepository {
 	t.Helper()
 	dbURL := os.Getenv("TEST_DATABASE_URL")
 	if dbURL == "" {
-		dbURL = "postgres://postgres:postgres@localhost:5432/paysplit_test?sslmode=disable"
+		dbURL = "postgres://postgres:postgres@localhost:5435/paysplit_test?sslmode=disable"
 	}
 
 	ctx := context.Background()
@@ -32,7 +32,7 @@ func setupTestDB(t *testing.T) *postgres.AuthRepository {
 	if err != nil {
 		t.Fatalf("reset schema: %v", err)
 	}
-	if err := postgres.RunMigrationFile(ctx, pool, "../../migrations/001_init.sql"); err != nil {
+	if err := postgres.RunMigrations(ctx, pool, "../../migrations"); err != nil {
 		t.Fatalf("run migration: %v", err)
 	}
 

@@ -1,6 +1,13 @@
 package ports
 
-import "context"
+import (
+	"context"
+	"errors"
+)
+
+// ErrIgnoredWebhook signals that a provider event was well-formed but is not a
+// pay-in we act on (e.g. an unrelated event type delivered to the same URL).
+var ErrIgnoredWebhook = errors.New("webhook event ignored")
 
 type NormalizedTransferStatus string
 
@@ -60,7 +67,7 @@ type IncomingPayInEvent struct {
 	ProviderTxRef      string
 }
 
-// PaymentProvider isolates banking/gateway sandboxes (HePaid, Paystack, Flutterwave).
+// PaymentProvider isolates banking/gateway sandboxes (Monnify, HePaid, Paystack).
 type PaymentProvider interface {
 	ProvisionVirtualAccount(ctx context.Context, req VirtualAccountRequest) (VirtualAccountDetails, error)
 	LookupBankAccount(ctx context.Context, bankCode, accountNumber string) (AccountLookupResult, error)
@@ -68,4 +75,8 @@ type PaymentProvider interface {
 	VerifyTransferStatus(ctx context.Context, idempotencyKey string) (PayoutResult, error)
 	VerifyWebhookSignature(signatureHeader string, rawBody []byte) bool
 	ParsePayInWebhook(rawBody []byte) (IncomingPayInEvent, error)
+	// Name identifies the provider in webhook/audit records.
+	Name() string
+	// WebhookSignatureHeader is the HTTP header carrying the webhook signature.
+	WebhookSignatureHeader() string
 }

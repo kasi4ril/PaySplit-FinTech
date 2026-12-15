@@ -54,12 +54,21 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 	}
 
 	resp := map[string]any{
-		"user_id": out.UserID,
-		"email":   out.Email,
-		"message": "Registration successful. Please verify your email.",
+		"user_id":      out.UserID,
+		"email":        out.Email,
+		"access_token": out.AccessToken,
+		"token_type":   "Bearer",
+		"message":      "Registration successful. Check your email for a verification code.",
+		"user": map[string]any{
+			"id":             out.UserID,
+			"email":          out.Email,
+			"role":           "CUSTOMER",
+			"email_verified": false,
+		},
 	}
 	if !h.isProd {
 		resp["dev_verification_token"] = out.RawVerifyTokenDev
+		resp["dev_otp"] = out.RawOTPDev
 	}
 	WriteJSON(w, http.StatusCreated, resp)
 }
@@ -67,9 +76,31 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 func (h *AuthHandler) VerifyEmail(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Token string `json:"token"`
+		Email string `json:"email"`
+		Code  string `json:"code"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		WriteError(w, http.StatusBadRequest, "INVALID_JSON", "malformed request body")
+		return
+	}
+
+	// Codes and deep links are two entry points to the same outcome. Prefer the
+	// code when both are present because it is the shorter-lived credential.
+	if req.Code != "" {
+		if err := h.authSvc.VerifyEmailWithOTP(r.Context(), req.Email, req.Code, clientIP(r)); err != nil {
+			switch {
+			case errors.Is(err, postgres.ErrInvalidOTP):
+				WriteError(w, http.StatusBadRequest, "INVALID_OTP", "The code is incorrect or has expired.")
+			case errors.Is(err, postgres.ErrOTPTooManyAttempts):
+				WriteError(w, http.StatusTooManyRequests, "OTP_ATTEMPTS_EXCEEDED", err.Error())
+			case errors.Is(err, service.ErrValidation):
+				WriteError(w, http.StatusUnprocessableEntity, "VALIDATION_ERROR", err.Error())
+			default:
+				WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "email verification failed")
+			}
+			return
+		}
+		WriteJSON(w, http.StatusOK, map[string]string{"message": "Email verified successfully."})
 		return
 	}
 
@@ -87,6 +118,35 @@ func (h *AuthHandler) VerifyEmail(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// ResendVerification reissues a verification code, rate limited per account.
+func (h *AuthHandler) ResendVerification(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Email string `json:"email"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		WriteError(w, http.StatusBadRequest, "INVALID_JSON", "malformed request body")
+		return
+	}
+
+	code, err := h.authSvc.ResendEmailOTP(r.Context(), req.Email, clientIP(r))
+	switch {
+	case err == nil:
+		resp := map[string]any{"message": "If that address needs verification, a new code is on its way."}
+		if !h.isProd && code != "" {
+			resp["dev_otp"] = code
+		}
+		WriteJSON(w, http.StatusOK, resp)
+	case errors.Is(err, postgres.ErrOTPRateLimited):
+		WriteError(w, http.StatusTooManyRequests, "OTP_RATE_LIMITED", "Please wait before requesting another code.")
+	case errors.Is(err, service.ErrMailerUnavailable):
+		WriteError(w, http.StatusServiceUnavailable, "MAIL_UNAVAILABLE", err.Error())
+	case errors.Is(err, service.ErrValidation):
+		WriteError(w, http.StatusUnprocessableEntity, "VALIDATION_ERROR", err.Error())
+	default:
+		WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "could not resend code")
+	}
+}
+
 func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Email    string `json:"email"`
@@ -101,6 +161,10 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		if errors.Is(err, service.ErrInvalidCredentials) {
 			WriteError(w, http.StatusUnauthorized, "INVALID_CREDENTIALS", err.Error())
+			return
+		}
+		if errors.Is(err, service.ErrAccountSuspended) {
+			WriteError(w, http.StatusForbidden, "ACCOUNT_SUSPENDED", err.Error())
 			return
 		}
 		WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "login failed")

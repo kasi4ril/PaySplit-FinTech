@@ -74,13 +74,9 @@ func (a *Adapter) StartKyc(ctx context.Context, req ports.KycRequest) (ports.Kyc
 	}
 
 	if a.secretKey == "" {
-		return ports.KycResult{
-			Provider:       "prembly",
-			ProviderRef:    fmt.Sprintf("prembly-mock-%d", time.Now().UnixNano()),
-			Status:         ports.KycApproved,
-			LivenessPassed: true,
-			Reason:         "sandbox mock approval (no PREMBLY_SECRET_KEY set)",
-		}, nil
+		// Never fabricate an approval. A missing key is a configuration error,
+		// and failing loudly is the only safe behaviour for identity checks.
+		return ports.KycResult{}, fmt.Errorf("prembly: PREMBLY_SECRET_KEY is not configured")
 	}
 
 	endpoint := "/api/v1/verification/api/nin_basic/"

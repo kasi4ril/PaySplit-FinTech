@@ -5,10 +5,20 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/shwarjikhatang/paysplit/backend/internal/adapters/postgres"
 	"github.com/shwarjikhatang/paysplit/backend/internal/ports"
 )
+
+// ErrPayCycleAlreadyProcessed means the salary was credited, but this month's
+// cycle was already split by another deposit. Funds stay in the salary account.
+var ErrPayCycleAlreadyProcessed = errors.New("this pay cycle has already been split")
+
+// maxPayoutReconcileAttempts bounds how many times an uncertain beneficiary
+// transfer is re-driven before it is left for manual review. Funds are never
+// auto-reversed while the provider's state is unknown.
+const maxPayoutReconcileAttempts = 8
 
 type SplitOrchestrator struct {
 	ledgerRepo *postgres.LedgerSplitRepository
@@ -73,19 +83,209 @@ func (o *SplitOrchestrator) ProcessConfirmedSalaryPayIn(
 		return postgres.SplitExecutionRecord{}, err
 	}
 
-	// 2. Execute split rules atomically against this confirmed salary deposit
-	execRec, err := o.ledgerRepo.ExecuteSplitAtomic(
-		ctx, userID, va.LedgerAccountID, triggerType, &journalID, &amountKobo, initiatedBy,
-	)
+	// 2. Execute split rules atomically against this confirmed salary deposit.
+	// The pay cycle is claimed first so a second deposit in the same month is
+	// credited but never split twice.
+	return o.runPayCycleSplit(ctx, userID, va.LedgerAccountID, journalID, amountKobo, triggerType, initiatedBy)
+}
+
+// runPayCycleSplit claims the monthly cycle, runs the split, records the
+// outcome, dispatches beneficiary transfers and sends the receipt.
+func (o *SplitOrchestrator) runPayCycleSplit(
+	ctx context.Context,
+	userID, salaryLedgerAcctID, salaryJournalID string,
+	amountKobo int64,
+	triggerType string,
+	initiatedBy *string,
+) (postgres.SplitExecutionRecord, error) {
+	cycleID, claimed, err := o.ledgerRepo.ClaimPayCycle(ctx, userID, PayCycleStart(time.Now()))
 	if err != nil {
 		return postgres.SplitExecutionRecord{}, err
 	}
+	if !claimed {
+		// Keep the deposit, but do not allocate it again in this cycle.
+		_ = o.ledgerRepo.MarkPayInSplitState(ctx, salaryJournalID, "SKIPPED_DUPLICATE_CYCLE")
+		return postgres.SplitExecutionRecord{}, ErrPayCycleAlreadyProcessed
+	}
 
-	// 3. Dispatch outbound beneficiary payouts idempotently
-	o.dispatchPendingBeneficiaryItems(ctx, userID, va.LedgerAccountID, &execRec)
+	execRec, err := o.ledgerRepo.ExecuteSplitAtomic(
+		ctx, userID, salaryLedgerAcctID, triggerType, &salaryJournalID, &amountKobo, initiatedBy,
+	)
+	if err != nil {
+		_ = o.ledgerRepo.FailPayCycle(ctx, cycleID, err.Error())
+		return postgres.SplitExecutionRecord{}, err
+	}
+
+	_ = o.ledgerRepo.CompletePayCycle(ctx, cycleID, execRec.ID, salaryJournalID, execRec.Status)
+
+	o.dispatchPendingBeneficiaryItems(ctx, userID, salaryLedgerAcctID, &execRec)
 	o.sendSplitNotificationEmail(ctx, userID, execRec)
 
 	return execRec, nil
+}
+
+// SweepUnsplitPayIns recovers confirmed salary deposits whose split never ran
+// (for example the process died between the credit and the split, or a webhook
+// was retried away). It never discovers duplicate cycles because those journals
+// are marked SKIPPED_DUPLICATE_CYCLE.
+func (o *SplitOrchestrator) SweepUnsplitPayIns(ctx context.Context, olderThan time.Time, limit int) (int, error) {
+	items, err := o.ledgerRepo.ListUnsplitSalaryPayIns(ctx, olderThan, limit)
+	if err != nil {
+		return 0, err
+	}
+
+	processed := 0
+	for _, item := range items {
+		kyc, err := o.kycRepo.GetKycByUserID(ctx, item.UserID)
+		if err != nil || kyc.Status != "APPROVED" {
+			continue
+		}
+		va, err := o.kycRepo.GetVirtualAccountByUserID(ctx, item.UserID)
+		if err != nil || va.Status != "ACTIVE" {
+			continue
+		}
+
+		_, err = o.runPayCycleSplit(ctx, item.UserID, va.LedgerAccountID, item.JournalID, item.AmountKobo, "AUTO_PAYIN", nil)
+		switch {
+		case err == nil:
+			processed++
+		case errors.Is(err, ErrPayCycleAlreadyProcessed),
+			errors.Is(err, ErrKycRequired),
+			errors.Is(err, ErrValidation),
+			errors.Is(err, postgres.ErrNoAvailableFunds):
+			// Deliberately skipped: handled, ineligible, or nothing left to split.
+		default:
+			return processed, err
+		}
+	}
+	return processed, nil
+}
+
+// ReconcileStalePayouts asks the provider for the truth about beneficiary
+// transfers left pending/retrying, then finalizes or re-drives them using the
+// same idempotency key. Funds are only reversed when the provider reports a
+// definitive failure.
+func (o *SplitOrchestrator) ReconcileStalePayouts(ctx context.Context, olderThan time.Time, limit int) (int, error) {
+	items, err := o.ledgerRepo.ListStalePayoutItems(ctx, olderThan, limit)
+	if err != nil {
+		return 0, err
+	}
+
+	reconciled := 0
+	for _, item := range items {
+		var snap struct {
+			DestinationType string `json:"destination_type"`
+			DestinationID   string `json:"destination_id"`
+		}
+		_ = json.Unmarshal(item.DestinationSnapshot, &snap)
+		if snap.DestinationType != "BENEFICIARY" {
+			continue
+		}
+
+		res, verifyErr := o.payments.VerifyTransferStatus(ctx, item.IdempotencyKey)
+		if verifyErr == nil {
+			switch res.Status {
+			case ports.TransferSuccess:
+				_ = o.ledgerRepo.FinalizePayoutItem(ctx, item.ID, item.SalaryLedgerAcctID, string(ports.TransferSuccess), res.ProviderRef, "", item.AmountKobo)
+				reconciled++
+				continue
+			case ports.TransferFailed:
+				_ = o.ledgerRepo.FinalizePayoutItem(ctx, item.ID, item.SalaryLedgerAcctID, string(ports.TransferFailed), res.ProviderRef, res.FailReason, item.AmountKobo)
+				reconciled++
+				continue
+			default:
+				// Provider says it is still in flight. Keep the funds reserved
+				// and check again next tick.
+				_, _ = o.ledgerRepo.IncrementPayoutRetry(ctx, item.ID)
+				continue
+			}
+		}
+
+		// The provider has no usable record. Re-drive the original instruction
+		// with the same idempotency reference.
+		attempts, err := o.ledgerRepo.IncrementPayoutRetry(ctx, item.ID)
+		if err != nil {
+			continue
+		}
+		if attempts > maxPayoutReconcileAttempts {
+			_ = o.ledgerRepo.FinalizePayoutItem(ctx, item.ID, item.SalaryLedgerAcctID, string(ports.TransferRetrying), "",
+				fmt.Sprintf("transfer status could not be reconciled after %d attempts", attempts), item.AmountKobo)
+			continue
+		}
+
+		ben, err := o.destRepo.GetBeneficiaryByID(ctx, item.UserID, snap.DestinationID)
+		if err != nil {
+			_ = o.ledgerRepo.FinalizePayoutItem(ctx, item.ID, item.SalaryLedgerAcctID, string(ports.TransferFailed), "", "beneficiary not found", item.AmountKobo)
+			reconciled++
+			continue
+		}
+		plainAcct, err := o.destSvc.DecryptAccountNumber(ben.AccountNumberEncrypted)
+		if err != nil {
+			_ = o.ledgerRepo.FinalizePayoutItem(ctx, item.ID, item.SalaryLedgerAcctID, string(ports.TransferFailed), "", "decryption error", item.AmountKobo)
+			reconciled++
+			continue
+		}
+
+		narration := "PaySplit Salary Allocation"
+		if ben.Narration != nil && *ben.Narration != "" {
+			narration = *ben.Narration
+		}
+		res, err = o.payments.InitiateTransfer(ctx, ports.PayoutRequest{
+			IdempotencyKey: item.IdempotencyKey,
+			AmountKobo:     item.AmountKobo,
+			Currency:       "NGN",
+			BankCode:       ben.BankCode,
+			AccountNumber:  plainAcct,
+			AccountName:    ben.AccountName,
+			Narration:      narration,
+		})
+		if err != nil {
+			_ = o.ledgerRepo.FinalizePayoutItem(ctx, item.ID, item.SalaryLedgerAcctID, string(ports.TransferRetrying), "", err.Error(), item.AmountKobo)
+			continue
+		}
+
+		_ = o.ledgerRepo.FinalizePayoutItem(ctx, item.ID, item.SalaryLedgerAcctID, string(res.Status), res.ProviderRef, res.FailReason, item.AmountKobo)
+		if res.Status == ports.TransferSuccess || res.Status == ports.TransferFailed {
+			reconciled++
+		}
+	}
+	return reconciled, nil
+}
+
+// SendUpcomingSplitReminders emails users whose expected salary date is exactly
+// withinDays away. This is an alert only; it never triggers a financial action.
+func (o *SplitOrchestrator) SendUpcomingSplitReminders(ctx context.Context, withinDays int) (int, error) {
+	if o.mailer == nil {
+		return 0, nil
+	}
+	users, err := o.authRepo.ListUsersForSalaryReminders(ctx)
+	if err != nil {
+		return 0, err
+	}
+
+	now := time.Now().In(payrollLocation)
+	since := now.Add(-20 * time.Hour)
+	sent := 0
+	for _, user := range users {
+		if user.ExpectedSalaryDay == nil {
+			continue
+		}
+		next := NextSalaryDate(now, int(*user.ExpectedSalaryDay))
+		if DaysUntil(now, next) != withinDays {
+			continue
+		}
+		if already, err := o.authRepo.HasAuditActionSince(ctx, user.ID, "UPCOMING_SPLIT_NOTIFIED", since); err == nil && already {
+			continue
+		}
+		if err := o.mailer.Send(ctx, UpcomingSplitEmail(user.FirstName, user.Email, next.Format("Mon 2 Jan 2006"))); err != nil {
+			continue
+		}
+		_ = o.authRepo.WriteAuditLog(ctx, &user.ID, user.Role, "UPCOMING_SPLIT_NOTIFIED", "USER", user.ID, "", map[string]any{
+			"expected_date": next.Format("2006-01-02"),
+		})
+		sent++
+	}
+	return sent, nil
 }
 
 // RunManualSplit executes active split rules against currently available unallocated salary funds (FR-18).
