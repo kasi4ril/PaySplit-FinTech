@@ -83,12 +83,6 @@ export const LandingAuthPage: React.FC<{ initialModal?: AuthModalMode }> = ({
 
   // Verify email OTP fields. Empty by default — the code arrives by email.
   const [otpDigits, setOtpDigits] = useState(['', '', '', '', '', '']);
-  const [devToken, setDevToken] = useState(
-    () => sessionStorage.getItem('paysplit_dev_verify_token') || ''
-  );
-  const [devOtp, setDevOtp] = useState(
-    () => sessionStorage.getItem('paysplit_dev_otp') || ''
-  );
   const [verifyEmailAddress, setVerifyEmailAddress] = useState('');
   const [resendIn, setResendIn] = useState(0);
   const [emailSent, setEmailSent] = useState(true);
@@ -141,8 +135,6 @@ export const LandingAuthPage: React.FC<{ initialModal?: AuthModalMode }> = ({
       const res = await apiFetch<{
         access_token: string;
         user: any;
-        dev_verification_token?: string;
-        dev_otp?: string;
         email_sent?: boolean;
         dev_email_error?: string;
       }>('/api/v1/auth/register', {
@@ -155,14 +147,6 @@ export const LandingAuthPage: React.FC<{ initialModal?: AuthModalMode }> = ({
           confirm_password: confirmPassword,
         }),
       });
-      if (res.dev_verification_token) {
-        sessionStorage.setItem('paysplit_dev_verify_token', res.dev_verification_token);
-        setDevToken(res.dev_verification_token);
-      }
-      if (res.dev_otp) {
-        sessionStorage.setItem('paysplit_dev_otp', res.dev_otp);
-        setDevOtp(res.dev_otp);
-      }
       if (res.access_token && res.user) {
         await loginWithToken(res.access_token, res.user);
       }
@@ -247,22 +231,14 @@ export const LandingAuthPage: React.FC<{ initialModal?: AuthModalMode }> = ({
         setError('Enter all 6 digits from your email.');
         return;
       }
-      // A full six-digit code is the primary path; the dev token remains as a
-      // convenience when the server returns it in non-production.
-      const body =
-        code.length === 6
-          ? { email: verifyEmailAddress || displayEmail, code }
-          : { token: devToken.trim() };
-      if (code.length !== 6 && !devToken.trim()) {
+      if (code.length !== 6) {
         setError('Enter the 6-digit code from your email.');
         return;
       }
       await apiFetch('/api/v1/auth/verify-email', {
         method: 'POST',
-        body: JSON.stringify(body),
+        body: JSON.stringify({ email: verifyEmailAddress || displayEmail, code }),
       });
-      sessionStorage.removeItem('paysplit_dev_otp');
-      sessionStorage.removeItem('paysplit_dev_verify_token');
       await refreshUser();
       setModal('WELCOME');
     } catch (err: any) {
@@ -277,14 +253,10 @@ export const LandingAuthPage: React.FC<{ initialModal?: AuthModalMode }> = ({
     setResending(true);
     setError(null);
     try {
-      const res = await apiFetch<{ dev_otp?: string }>('/api/v1/auth/resend-verification', {
+      await apiFetch('/api/v1/auth/resend-verification', {
         method: 'POST',
         body: JSON.stringify({ email: verifyEmailAddress || displayEmail }),
       });
-      if (res?.dev_otp) {
-        sessionStorage.setItem('paysplit_dev_otp', res.dev_otp);
-        setDevOtp(res.dev_otp);
-      }
       setOtpDigits(['', '', '', '', '', '']);
       setResendIn(60);
     } catch (err: any) {
@@ -876,12 +848,6 @@ export const LandingAuthPage: React.FC<{ initialModal?: AuthModalMode }> = ({
               </div>
             )}
 
-            {devOtp && (
-              <div className="mt-4 rounded-xl bg-amber-50 px-3.5 py-2.5 text-left text-[11px] text-amber-800">
-                <span className="font-semibold">Development code:</span> {devOtp}
-              </div>
-            )}
-
             {error && (
               <div className="mt-4 rounded-xl bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700">
                 {error}
@@ -908,20 +874,6 @@ export const LandingAuthPage: React.FC<{ initialModal?: AuthModalMode }> = ({
                   />
                 ))}
               </div>
-
-              {devToken && (
-                <div className="text-left">
-                  <label className="block text-[10px] font-medium text-slate-400">
-                    Verification Token (auto-filled in local dev)
-                  </label>
-                  <input
-                    type="text"
-                    value={devToken}
-                    onChange={(e) => setDevToken(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-[11px] text-slate-700"
-                  />
-                </div>
-              )}
 
               <p className="text-[11px] text-slate-400">
                 Didn&apos;t get a code?{' '}
