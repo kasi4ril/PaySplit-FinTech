@@ -19,6 +19,14 @@ import (
 
 const defaultBaseURL = "https://api.bytid.com/v1"
 
+// Compile-time guarantees: the service discovers hosted-liveness support by
+// type-asserting the verifier to ports.LivenessProvider. If these signatures
+// drift, the assertion silently fails and liveness returns 422 at runtime.
+var (
+	_ ports.VerificationProvider = (*Adapter)(nil)
+	_ ports.LivenessProvider     = (*Adapter)(nil)
+)
+
 // FaceMatchThreshold is the score (0-100) at or above which a face comparison
 // is treated as a match. Bytid also returns its own status; both must agree.
 const FaceMatchThreshold = 80
@@ -55,13 +63,13 @@ func (a *Adapter) Configured() bool { return a.apiKey != "" }
 type verificationEnvelope struct {
 	Success bool `json:"success"`
 	Data    struct {
-		ID          string `json:"id"`
-		Reference   string `json:"reference"`
-		Type        string `json:"type"`
-		Status      string `json:"status"` // verified | not_found | failed
-		Message     string `json:"message"`
-		IDNumber    string `json:"id_number"`
-		FieldMatch  struct {
+		ID         string `json:"id"`
+		Reference  string `json:"reference"`
+		Type       string `json:"type"`
+		Status     string `json:"status"` // verified | not_found | failed
+		Message    string `json:"message"`
+		IDNumber   string `json:"id_number"`
+		FieldMatch struct {
 			FirstName   string `json:"first_name"`
 			LastName    string `json:"last_name"`
 			DateOfBirth string `json:"date_of_birth"`
@@ -212,14 +220,14 @@ func (a *Adapter) StartKyc(ctx context.Context, req ports.KycRequest) (ports.Kyc
 type livenessSession struct {
 	Success bool `json:"success"`
 	Data    struct {
-		ID               string   `json:"id"`
-		Status           string   `json:"status"` // pending | passed | failed | expired
-		Live             bool     `json:"live"`
-		Score            *int     `json:"score"`
-		Reasons          []string `json:"reasons"`
-		UsableForFaceMatch bool   `json:"usable_for_face_match"`
-		URL              string   `json:"url"`
-		ExpiresAt        string   `json:"expires_at"`
+		ID                 string   `json:"id"`
+		Status             string   `json:"status"` // pending | passed | failed | expired
+		Live               bool     `json:"live"`
+		Score              *int     `json:"score"`
+		Reasons            []string `json:"reasons"`
+		UsableForFaceMatch bool     `json:"usable_for_face_match"`
+		URL                string   `json:"url"`
+		ExpiresAt          string   `json:"expires_at"`
 	} `json:"data"`
 	Error *struct {
 		Code    string `json:"code"`
@@ -227,16 +235,13 @@ type livenessSession struct {
 	} `json:"error"`
 }
 
-// LivenessSession is the provider-agnostic view returned to the service.
-type LivenessSession struct {
-	ID     string
-	Status string
-	URL    string
-}
-
-func (a *Adapter) CreateLivenessSession(ctx context.Context, reference, redirectURL string) (LivenessSession, error) {
+// CreateLivenessSession opens a hosted liveness session. The return type is the
+// port's LivenessSession, not a local one: the service discovers hosted-liveness
+// support by type-asserting to ports.LivenessProvider, which only succeeds when
+// the method signatures match the interface exactly.
+func (a *Adapter) CreateLivenessSession(ctx context.Context, reference, redirectURL string) (ports.LivenessSession, error) {
 	if !a.Configured() {
-		return LivenessSession{}, fmt.Errorf("bytid: API key is not configured")
+		return ports.LivenessSession{}, fmt.Errorf("bytid: API key is not configured")
 	}
 	payload := map[string]any{"reference": reference}
 	if redirectURL != "" {
@@ -244,26 +249,26 @@ func (a *Adapter) CreateLivenessSession(ctx context.Context, reference, redirect
 	}
 	var env livenessSession
 	if err := a.doJSON(ctx, http.MethodPost, "/liveness/sessions", payload, &env); err != nil {
-		return LivenessSession{}, err
+		return ports.LivenessSession{}, err
 	}
 	if !env.Success {
-		return LivenessSession{}, apiError(env.Error)
+		return ports.LivenessSession{}, apiError(env.Error)
 	}
-	return LivenessSession{ID: env.Data.ID, Status: env.Data.Status, URL: env.Data.URL}, nil
+	return ports.LivenessSession{ID: env.Data.ID, Status: env.Data.Status, URL: env.Data.URL}, nil
 }
 
-func (a *Adapter) GetLivenessSession(ctx context.Context, id string) (LivenessSession, error) {
+func (a *Adapter) GetLivenessSession(ctx context.Context, id string) (ports.LivenessSession, error) {
 	if !a.Configured() {
-		return LivenessSession{}, fmt.Errorf("bytid: API key is not configured")
+		return ports.LivenessSession{}, fmt.Errorf("bytid: API key is not configured")
 	}
 	var env livenessSession
 	if err := a.doJSON(ctx, http.MethodGet, "/liveness/sessions/"+strings.TrimSpace(id), nil, &env); err != nil {
-		return LivenessSession{}, err
+		return ports.LivenessSession{}, err
 	}
 	if !env.Success {
-		return LivenessSession{}, apiError(env.Error)
+		return ports.LivenessSession{}, apiError(env.Error)
 	}
-	return LivenessSession{ID: env.Data.ID, Status: env.Data.Status, URL: env.Data.URL}, nil
+	return ports.LivenessSession{ID: env.Data.ID, Status: env.Data.Status, URL: env.Data.URL}, nil
 }
 
 // SimulateLivenessSession drives a sandbox session to a terminal state without
@@ -333,9 +338,9 @@ func (a *Adapter) ParseWebhook(rawBody []byte) (string, ports.KycResult, error) 
 		ID   string `json:"id"`
 		Type string `json:"type"`
 		Data struct {
-			Reference string `json:"reference"`
-			Status    string `json:"status"`
-			Live      bool   `json:"live"`
+			Reference string   `json:"reference"`
+			Status    string   `json:"status"`
+			Live      bool     `json:"live"`
 			Reasons   []string `json:"reasons"`
 		} `json:"data"`
 	}
