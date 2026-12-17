@@ -118,9 +118,13 @@ func (a *Adapter) StartKyc(ctx context.Context, req ports.KycRequest) (ports.Kyc
 		return ports.KycResult{}, fmt.Errorf("bytid: unsupported id type %q", req.IDType)
 	}
 
+	// Bytid requires a reference that has never been used before for any
+	// verification or liveness session. The user id is stable across retries, so
+	// derive a fresh reference per submission instead.
+	reference := fmt.Sprintf("%s-kyc-%d", req.UserID, time.Now().UnixNano())
 	payload := map[string]any{
 		"id_number": strings.TrimSpace(req.IDNumber),
-		"reference": req.UserID,
+		"reference": reference,
 	}
 	if fn := strings.TrimSpace(req.FirstName); fn != "" {
 		payload["first_name"] = fn

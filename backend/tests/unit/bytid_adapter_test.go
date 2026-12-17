@@ -221,3 +221,29 @@ func TestBytidAdapter_WebhookRejectedWithoutSecret(t *testing.T) {
 		t.Fatal("an unconfigured webhook secret must never verify")
 	}
 }
+
+func TestBytidAdapter_UsesUniqueReferencePerAttempt(t *testing.T) {
+	body := `{"success":true,"data":{"reference":"ref_x","status":"verified",
+		"face_match":{"status":"matched","score":90,"liveness":"passed"}}}`
+	adapter, captured, _ := newFakeBytid(t, body)
+
+	req := ports.KycRequest{UserID: "user_1", IDType: "BVN", IDNumber: "22211133344", SelfieBase64: "AAAA"}
+	if _, err := adapter.StartKyc(context.Background(), req); err != nil {
+		t.Fatalf("first attempt: %v", err)
+	}
+	first, _ := (*captured)["reference"].(string)
+	if _, err := adapter.StartKyc(context.Background(), req); err != nil {
+		t.Fatalf("second attempt: %v", err)
+	}
+	second, _ := (*captured)["reference"].(string)
+
+	if first == "" || second == "" {
+		t.Fatal("reference was not sent")
+	}
+	if first == "user_1" || second == "user_1" {
+		t.Fatal("reference must not be the bare user id; Bytid rejects reused references")
+	}
+	if first == second {
+		t.Fatalf("two attempts reused the same reference %q", first)
+	}
+}

@@ -169,7 +169,10 @@ func (s *KycService) CreateLivenessSession(ctx context.Context, userID, redirect
 	if _, err := s.authRepo.GetUserByID(ctx, userID); err != nil {
 		return ports.LivenessSession{}, err
 	}
-	return lp.CreateLivenessSession(ctx, userID, redirectURL)
+	// Each hosted session needs its own unique reference; reusing the user id
+	// collides with previous sessions and with the verification reference.
+	livenessRef := fmt.Sprintf("%s-liveness-%d", userID, time.Now().UnixNano())
+	return lp.CreateLivenessSession(ctx, livenessRef, redirectURL)
 }
 
 // GetLivenessSession polls the vendor for the outcome of a liveness step.
