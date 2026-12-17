@@ -79,6 +79,7 @@ export const LandingAuthPage: React.FC<{ initialModal?: AuthModalMode }> = ({
   const [lastName, setLastName] = useState('');
   const [regEmail, setRegEmail] = useState('');
   const [regPassword, setRegPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
 
   // Verify email OTP fields. Empty by default — the code arrives by email.
   const [otpDigits, setOtpDigits] = useState(['', '', '', '', '', '']);
@@ -126,8 +127,16 @@ export const LandingAuthPage: React.FC<{ initialModal?: AuthModalMode }> = ({
 
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
-    setBusy(true);
     setError(null);
+    if (regPassword.length < 8) {
+      setError('Password must be at least 8 characters.');
+      return;
+    }
+    if (regPassword !== confirmPassword) {
+      setError('Passwords do not match.');
+      return;
+    }
+    setBusy(true);
     try {
       const res = await apiFetch<{
         access_token: string;
@@ -143,7 +152,7 @@ export const LandingAuthPage: React.FC<{ initialModal?: AuthModalMode }> = ({
           last_name: lastName.trim(),
           email: regEmail.trim(),
           password: regPassword,
-          confirm_password: regPassword,
+          confirm_password: confirmPassword,
         }),
       });
       if (res.dev_verification_token) {
@@ -799,6 +808,18 @@ export const LandingAuthPage: React.FC<{ initialModal?: AuthModalMode }> = ({
                   value={regPassword}
                   onChange={(e) => setRegPassword(e.target.value)}
                   placeholder="Create a strong password"
+                  className="mt-1.5 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs focus:border-[#1D8BF1] focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-700">Confirm Password</label>
+                <input
+                  type="password"
+                  required
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  placeholder="Re-enter your password"
                   className="mt-1.5 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs focus:border-[#1D8BF1] focus:outline-none"
                 />
               </div>
