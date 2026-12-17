@@ -90,6 +90,7 @@ export const LandingAuthPage: React.FC<{ initialModal?: AuthModalMode }> = ({
   );
   const [verifyEmailAddress, setVerifyEmailAddress] = useState('');
   const [resendIn, setResendIn] = useState(0);
+  const [emailSent, setEmailSent] = useState(true);
   const [resending, setResending] = useState(false);
   const otpRefs = useRef<(HTMLInputElement | null)[]>([]);
 
@@ -133,6 +134,8 @@ export const LandingAuthPage: React.FC<{ initialModal?: AuthModalMode }> = ({
         user: any;
         dev_verification_token?: string;
         dev_otp?: string;
+        email_sent?: boolean;
+        dev_email_error?: string;
       }>('/api/v1/auth/register', {
         method: 'POST',
         body: JSON.stringify({
@@ -155,6 +158,7 @@ export const LandingAuthPage: React.FC<{ initialModal?: AuthModalMode }> = ({
         await loginWithToken(res.access_token, res.user);
       }
       setVerifyEmailAddress(res.user?.email || regEmail.trim());
+      setEmailSent(res.email_sent !== false);
       setResendIn(60);
       setModal('VERIFY_EMAIL');
     } catch (err: any) {
@@ -844,6 +848,12 @@ export const LandingAuthPage: React.FC<{ initialModal?: AuthModalMode }> = ({
                 {verifyEmailAddress || displayEmail}
               </span>
             </p>
+
+            {!emailSent && (
+              <div className="mt-4 rounded-xl bg-rose-50 px-3.5 py-2.5 text-left text-[11px] text-rose-700">
+                We could not send the verification email. Use &quot;Resend&quot; below, or contact support if it keeps failing.
+              </div>
+            )}
 
             {devOtp && (
               <div className="mt-4 rounded-xl bg-amber-50 px-3.5 py-2.5 text-left text-[11px] text-amber-800">

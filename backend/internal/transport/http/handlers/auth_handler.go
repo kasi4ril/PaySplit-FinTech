@@ -58,6 +58,7 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 		"email":        out.Email,
 		"access_token": out.AccessToken,
 		"token_type":   "Bearer",
+		"email_sent":   out.EmailError == "",
 		"message":      "Registration successful. Check your email for a verification code.",
 		"user": map[string]any{
 			"id":             out.UserID,
@@ -69,6 +70,9 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 	if !h.isProd {
 		resp["dev_verification_token"] = out.RawVerifyTokenDev
 		resp["dev_otp"] = out.RawOTPDev
+		if out.EmailError != "" {
+			resp["dev_email_error"] = out.EmailError
+		}
 	}
 	WriteJSON(w, http.StatusCreated, resp)
 }

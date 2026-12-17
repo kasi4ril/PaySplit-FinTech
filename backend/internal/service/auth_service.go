@@ -69,6 +69,7 @@ type RegisterOutput struct {
 	AccessToken       string
 	RawVerifyTokenDev string // Returned only in non-production environments for automated tests
 	RawOTPDev         string // Returned only in non-production environments for automated tests
+	EmailError        string // Non-empty when the verification email could not be delivered
 }
 
 func (s *AuthService) Register(ctx context.Context, in RegisterInput, ip string) (RegisterOutput, error) {
@@ -114,11 +115,16 @@ func (s *AuthService) Register(ctx context.Context, in RegisterInput, ip string)
 	if err != nil {
 		return RegisterOutput{}, err
 	}
-	s.sendVerificationEmail(ctx, user, otpCode, rawToken)
+	emailErr := s.sendVerificationEmail(ctx, user, otpCode, rawToken)
 
 	accessToken, err := s.IssueJWT(user.ID, user.Role)
 	if err != nil {
 		return RegisterOutput{}, err
+	}
+
+	var emailErrMsg string
+	if emailErr != nil {
+		emailErrMsg = emailErr.Error()
 	}
 
 	return RegisterOutput{
@@ -127,6 +133,7 @@ func (s *AuthService) Register(ctx context.Context, in RegisterInput, ip string)
 		AccessToken:       accessToken,
 		RawVerifyTokenDev: rawToken,
 		RawOTPDev:         otpCode,
+		EmailError:        emailErrMsg,
 	}, nil
 }
 
@@ -143,12 +150,15 @@ func (s *AuthService) issueOTP(ctx context.Context, user postgres.UserRecord, pu
 	return code, nil
 }
 
-func (s *AuthService) sendVerificationEmail(ctx context.Context, user postgres.UserRecord, code, rawToken string) {
+func (s *AuthService) sendVerificationEmail(ctx context.Context, user postgres.UserRecord, code, rawToken string) error {
 	if s.mailer == nil {
-		return
+		return ErrMailerUnavailable
 	}
 	verifyLink := fmt.Sprintf("%s/verify-email?token=%s", s.frontendURL, rawToken)
-	_ = s.mailer.Send(ctx, VerificationEmail(user.FirstName, user.Email, code, verifyLink))
+	if err := s.mailer.Send(ctx, VerificationEmail(user.FirstName, user.Email, code, verifyLink)); err != nil {
+		return fmt.Errorf("%w: %v", ErrMailerUnavailable, err)
+	}
+	return nil
 }
 
 // VerifyEmailWithOTP validates a six-digit code submitted for an address.
@@ -217,7 +227,9 @@ func (s *AuthService) ResendEmailOTP(ctx context.Context, email, ip string) (str
 	if err := s.repo.ReplaceVerificationToken(ctx, user.ID, tokenHash, time.Now().Add(24*time.Hour)); err != nil {
 		return "", err
 	}
-	s.sendVerificationEmail(ctx, user, code, rawToken)
+	if err := s.sendVerificationEmail(ctx, user, code, rawToken); err != nil {
+		return "", err
+	}
 
 	_ = s.repo.WriteAuditLog(ctx, &user.ID, user.Role, "EMAIL_OTP_RESENT", "USER", user.ID, ip, nil)
 	return code, nil
